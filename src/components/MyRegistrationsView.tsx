@@ -107,7 +107,7 @@ export function MyRegistrationsView({
           : 'Participante';
     onOpenCertificate({
       participantName: user.name,
-      participantDocument: user.matriculaOrCpf,
+      participantDocument: user.matriculaOrCpf || user.email,
       participantRole: roleLabel,
       eventTitle: subTitle ? `${subTitle} (${event.title})` : event.title,
       eventType: event.eventType,
@@ -125,15 +125,15 @@ export function MyRegistrationsView({
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      {/* Search Bar (Screenshot 3) */}
-      <div className="relative max-w-md mx-auto">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+      {/* Search Bar (matches reference screenshot) */}
+      <div className="relative max-w-2xl">
+        <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Pesquisar meus eventos..."
-          className="w-full pl-10 pr-4 py-2 rounded-full border border-slate-200 bg-white text-xs focus:outline-none focus:border-sky-400"
+          className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-sky-400"
         />
       </div>
 

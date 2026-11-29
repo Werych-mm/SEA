@@ -27,13 +27,20 @@
     visibility: hidden;
   }
   #printable-certificate,
-  #printable-certificate * {
+  #printable-certificate *,
+  #printable-attendance,
+  #printable-attendance * {
     visibility: visible;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
-  #printable-certificate {
+  #printable-certificate,
+  #printable-attendance {
     position: fixed;
-    inset: 0;
-    margin: auto;
+    top: 0;
+    left: 0;
+    right: 0;
+    margin: 0 auto;
     width: 100%;
     height: auto;
     box-shadow: none !important;

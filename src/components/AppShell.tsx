@@ -44,7 +44,9 @@ export function AppShell({
   onOpenOwnProfile,
   children,
 }: AppShellProps) {
-  const [sidebarExpanded, setSidebarExpanded] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+  const sidebarExpanded = sidebarPinned || sidebarHovered;
   const [maisOpen, setMaisOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifTab, setNotifTab] = useState<'Geral' | 'Eventos' | 'Docentes'>('Geral');
@@ -102,6 +104,8 @@ export function AppShell({
     <div className="min-h-screen flex bg-white text-slate-900">
       {/* Left Sidebar (Mint green rail matching Screenshot 1 & 6) */}
       <aside
+        onMouseEnter={() => setSidebarHovered(true)}
+        onMouseLeave={() => setSidebarHovered(false)}
         className={`shrink-0 bg-[#F3FCF5] border-r border-[#DDF3E4] flex flex-col justify-between transition-all duration-200 sticky top-0 h-screen z-30 ${
           sidebarExpanded ? 'w-[244px]' : 'w-[72px]'
         }`}
@@ -111,7 +115,13 @@ export function AppShell({
           <div className="h-16 px-4 flex items-center gap-3 border-b border-[#E3F6E8]">
             <button
               type="button"
-              onClick={() => setSidebarExpanded((prev) => !prev)}
+              onClick={() => {
+                setSidebarPinned((prev) => {
+                  const next = !prev;
+                  if (!next) setSidebarHovered(false);
+                  return next;
+                });
+              }}
               className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-700 hover:bg-[#DCF6E4] transition-colors cursor-pointer shrink-0"
               aria-label="Alternar barra lateral"
             >
@@ -125,7 +135,7 @@ export function AppShell({
           </div>
 
           {/* Primary Nav */}
-          <nav className="p-3 space-y-1.5">
+          <nav className="p-3 pt-4 space-y-3">
             {primaryNav
               .filter((item) => item.visible)
               .map((item) => {
@@ -153,7 +163,7 @@ export function AppShell({
                 );
               })}
 
-            <div className="my-3 border-t border-[#C8EFD3] mx-2" />
+            <div className="my-4 h-[3px] bg-[#A8E6B9] rounded-full mx-2" />
 
             {secondaryNav.map((item) => {
               const Icon = item.icon;
@@ -196,7 +206,7 @@ export function AppShell({
         {/* Top Header */}
         <header className="h-16 bg-white border-b border-slate-100 px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-20">
           {/* Zone 1 & 2: Brand + Nav Links */}
-          <div className="flex items-center gap-6 lg:gap-8 min-w-0">
+          <div className="flex items-center gap-8 lg:gap-12 min-w-0">
             <button
               type="button"
               onClick={() => onNavigate('home', 'all')}
@@ -205,13 +215,13 @@ export function AppShell({
               <SeaLogo size="sm" />
             </button>
 
-            <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-700">
+            <nav className="hidden md:flex items-center gap-7 lg:gap-9 text-[15px] font-semibold text-slate-800">
               <button
                 type="button"
                 onClick={() => onNavigate('category', EventType.Palestra)}
                 className={`hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeSection === 'category' && activeCategoryFilter === EventType.Palestra
-                    ? 'text-emerald-700 font-semibold underline underline-offset-4'
+                    ? 'text-emerald-700 font-bold underline underline-offset-4'
                     : ''
                 }`}
               >
@@ -222,7 +232,7 @@ export function AppShell({
                 onClick={() => onNavigate('category', EventType.Oficina)}
                 className={`hover:text-emerald-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeSection === 'category' && activeCategoryFilter === EventType.Oficina
-                    ? 'text-emerald-700 font-semibold underline underline-offset-4'
+                    ? 'text-emerald-700 font-bold underline underline-offset-4'
                     : ''
                 }`}
               >
@@ -238,7 +248,7 @@ export function AppShell({
                 >
                   <span>Mais</span>
                   <ChevronDown
-                    className={`w-4 h-4 transition-transform ${maisOpen ? 'rotate-180' : ''}`}
+                    className={`w-4 h-4 stroke-[2.25] transition-transform ${maisOpen ? 'rotate-180' : ''}`}
                   />
                 </button>
 
@@ -278,17 +288,17 @@ export function AppShell({
           </div>
 
           {/* Zone 3: Search + Notifications + Profile Avatar */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-4 sm:gap-6 shrink-0">
             {searchOpen ? (
-              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-full px-3 py-1.5">
-                <Search className="w-4 h-4 text-slate-400 shrink-0" />
+              <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-xl px-3.5 py-2 shadow-2xs">
+                <Search className="w-4 h-4 text-slate-500 shrink-0" />
                 <input
                   type="text"
                   autoFocus
                   value={searchQuery}
                   onChange={(e) => onSearchChange(e.target.value)}
                   placeholder="Buscar eventos..."
-                  className="bg-transparent text-xs text-slate-800 focus:outline-none w-36 sm:w-52"
+                  className="bg-transparent text-xs sm:text-sm text-slate-800 focus:outline-none w-40 sm:w-64"
                 />
                 <button
                   type="button"
@@ -299,17 +309,17 @@ export function AppShell({
                   className="text-slate-400 hover:text-slate-600 cursor-pointer"
                   aria-label="Limpar busca"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
             ) : (
               <button
                 type="button"
                 onClick={() => setSearchOpen(true)}
-                className="w-9 h-9 rounded-full flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="w-10 h-10 rounded-full flex items-center justify-center text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
                 aria-label="Pesquisar eventos"
               >
-                <Search className="w-5 h-5" />
+                <Search className="w-[22px] h-[22px] stroke-[1.75]" />
               </button>
             )}
 
@@ -324,12 +334,12 @@ export function AppShell({
                     onMarkNotificationsRead();
                   }
                 }}
-                className="relative w-9 h-9 rounded-full flex items-center justify-center text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="relative w-10 h-10 rounded-full flex items-center justify-center text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
                 aria-label="Notificações"
               >
-                <Bell className="w-5 h-5" />
+                <Bell className="w-[22px] h-[22px] stroke-[1.75]" />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
+                  <span className="absolute top-1.5 right-2 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
                 )}
               </button>
 
@@ -421,12 +431,12 @@ export function AppShell({
               type="button"
               onClick={onOpenOwnProfile}
               title="Meu perfil"
-              className="w-9 h-9 rounded-full bg-[#EBF9EF] border border-[#8CE8A4] overflow-hidden flex items-center justify-center text-emerald-800 font-bold text-xs hover:ring-2 hover:ring-emerald-300 transition-all cursor-pointer"
+              className="w-10 h-10 rounded-full bg-[#EBF9EF] border border-[#8CE8A4] overflow-hidden flex items-center justify-center text-emerald-800 font-bold text-xs hover:ring-2 hover:ring-emerald-300 transition-all cursor-pointer"
             >
               {user.avatarUrl ? (
                 <img src={user.avatarUrl} alt={user.name} className="w-full h-full object-cover" />
               ) : (
-                <User className="w-4 h-4" />
+                <User className="w-5 h-5 stroke-[1.75]" />
               )}
             </button>
           </div>

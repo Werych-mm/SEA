@@ -279,7 +279,7 @@ export function SettingsView({
                           <input
                             type="text"
                             value={name}
-                            onChange={(e) => setName(e.target.value)}
+                            onChange={(e) => setName(e.target.value.replace(/\d/g, ''))}
                             placeholder="Nome"
                             className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
                           />
@@ -384,7 +384,7 @@ export function SettingsView({
                       )}
                       <option value={UserRole.Docente}>Docente</option>
                       <option value={UserRole.Estudante}>Estudante</option>
-                      <option value={UserRole.Externo}>Participante externo</option>
+                      <option value={UserRole.Externo}>Não sou do campus</option>
                     </select>
                   </div>
 
@@ -508,7 +508,9 @@ export function SettingsView({
                     {
                       id: 'conta',
                       title: 'Sobre sua conta',
-                      body: `Conta vinculada ao e-mail ${user.email} (${user.matriculaOrCpf}) no perfil ${user.roleTitle}.`,
+                      body: `Conta vinculada ao e-mail ${user.email}${
+                        user.matriculaOrCpf ? ` (${user.matriculaOrCpf})` : ''
+                      } no perfil ${user.roleTitle}.`,
                     },
                     {
                       id: 'privacidade',

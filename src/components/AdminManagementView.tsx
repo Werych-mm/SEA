@@ -100,7 +100,7 @@ export function AdminManagementView({
         const hit =
           u.name.toLowerCase().includes(q) ||
           u.email.toLowerCase().includes(q) ||
-          u.matriculaOrCpf.toLowerCase().includes(q) ||
+          (u.matriculaOrCpf || '').toLowerCase().includes(q) ||
           u.roleTitle.toLowerCase().includes(q);
         if (!hit) return false;
       }
@@ -145,7 +145,7 @@ export function AdminManagementView({
     setEditingUser(u);
     setEditName(u.name);
     setEditEmail(u.email);
-    setEditDoc(u.matriculaOrCpf);
+    setEditDoc(u.matriculaOrCpf || '');
     setEditRoleTitle(u.roleTitle);
     setEditRole(u.role);
     setEditBlocked(Boolean(u.blocked));
@@ -226,7 +226,7 @@ export function AdminManagementView({
     }
     return (
       <span className="inline-block px-3 py-1 rounded-full text-[11px] font-semibold bg-[#C1F4CC] text-emerald-950 whitespace-nowrap leading-tight text-center">
-        Participante comum
+        Externo
       </span>
     );
   }
@@ -324,7 +324,7 @@ export function AdminManagementView({
             <>
               <option value={UserRole.Estudante}>Estudante</option>
               <option value={UserRole.Docente}>Docente</option>
-              <option value={UserRole.Externo}>Participante comum</option>
+              <option value={UserRole.Externo}>Externo</option>
               <option value={UserRole.Admin}>Admin</option>
             </>
           ) : (
@@ -411,9 +411,11 @@ export function AdminManagementView({
                         </td>
                         <td className="py-3.5 px-4 font-medium text-slate-900">
                           <div>{u.name}</div>
-                          <div className="text-[11px] text-slate-400 tabular-nums">
-                            {u.matriculaOrCpf}
-                          </div>
+                          {u.matriculaOrCpf && (
+                            <div className="text-[11px] text-slate-400 tabular-nums">
+                              {u.matriculaOrCpf}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3.5 px-4 text-slate-600">{u.email}</td>
                         <td className="py-3.5 px-4 text-center">{renderRoleBadge(u.role)}</td>
@@ -662,7 +664,7 @@ export function AdminManagementView({
                   type="text"
                   required
                   value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
+                  onChange={(e) => setEditName(e.target.value.replace(/\d/g, ''))}
                   className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm"
                 />
               </div>
@@ -679,12 +681,24 @@ export function AdminManagementView({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Matrícula / CPF
+                    Matrícula / SIAPE
                   </label>
                   <input
                     type="text"
+                    inputMode={
+                      editRole === UserRole.Docente || editRole === UserRole.Estudante
+                        ? 'numeric'
+                        : undefined
+                    }
                     value={editDoc}
-                    onChange={(e) => setEditDoc(e.target.value)}
+                    onChange={(e) =>
+                      setEditDoc(
+                        editRole === UserRole.Docente || editRole === UserRole.Estudante
+                          ? e.target.value.replace(/\D/g, '')
+                          : e.target.value
+                      )
+                    }
+                    placeholder="Opcional"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
                   />
                 </div>
@@ -692,12 +706,18 @@ export function AdminManagementView({
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Perfil</label>
                   <select
                     value={editRole}
-                    onChange={(e) => setEditRole(e.target.value as UserRole)}
+                    onChange={(e) => {
+                      const nextRole = e.target.value as UserRole;
+                      setEditRole(nextRole);
+                      if (nextRole === UserRole.Docente || nextRole === UserRole.Estudante) {
+                        setEditDoc((prev) => prev.replace(/\D/g, ''));
+                      }
+                    }}
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white"
                   >
                     <option value={UserRole.Estudante}>Estudante</option>
                     <option value={UserRole.Docente}>Docente</option>
-                    <option value={UserRole.Externo}>Participante comum</option>
+                    <option value={UserRole.Externo}>Externo</option>
                     <option value={UserRole.Admin}>Admin</option>
                   </select>
                 </div>

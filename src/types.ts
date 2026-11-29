@@ -30,8 +30,8 @@ export interface UserAccount {
   id: string;
   name: string;
   email: string;
-  matriculaOrCpf: string;
-  birthDate: string;
+  matriculaOrCpf?: string;
+  birthDate?: string;
   role: UserRole;
   roleTitle: string;
   bio: string;
@@ -124,7 +124,7 @@ export type AppSection =
 
 export interface CertificateData {
   participantName: string;
-  participantDocument: string;
+  participantDocument?: string;
   participantRole: string;
   eventTitle: string;
   eventType: string;

@@ -172,7 +172,7 @@ export function ProfileView({
                       <input
                         type="text"
                         value={nameInput}
-                        onChange={(e) => setNameInput(e.target.value)}
+                        onChange={(e) => setNameInput(e.target.value.replace(/\d/g, ''))}
                         className="w-full px-2.5 py-1 rounded-lg border border-slate-300 font-display text-lg font-bold text-slate-900 focus:outline-none focus:border-emerald-500"
                       />
                       <Edit3 className="w-4 h-4 text-slate-500 shrink-0" />

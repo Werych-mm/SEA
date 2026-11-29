@@ -19,9 +19,32 @@ import {
   Maximize2,
   MoreHorizontal,
   BellPlus,
+  Printer,
 } from 'lucide-react';
-import { EventItem, EventStatus, Registration, UserAccount } from '../types';
+import { EventItem, EventStatus, Registration, UserAccount, UserRole } from '../types';
 import { formatShortDate } from './EventCard';
+import { IfceCampusLogo, SeaLogo } from './BrandLogo';
+
+function formatDocumentDate(dateStr: string): string {
+  const parts = dateStr.split('-');
+  if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  return dateStr;
+}
+
+function formatProfileLabel(role?: UserRole): string {
+  switch (role) {
+    case UserRole.Admin:
+      return 'Admin';
+    case UserRole.Docente:
+      return 'Docente';
+    case UserRole.Estudante:
+      return 'Estudante';
+    case UserRole.Externo:
+      return 'Externo';
+    default:
+      return '';
+  }
+}
 
 interface MyEventsViewProps {
   user: UserAccount;
@@ -53,6 +76,7 @@ export function MyEventsView({
   const [tab, setTab] = useState<'ongoing' | 'finished'>('ongoing');
   const [query, setQuery] = useState('');
   const [rosterEventId, setRosterEventId] = useState<string | null>(null);
+  const [rosterNotes, setRosterNotes] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [infoModalOpen, setInfoModalOpen] = useState(false);
   const [maximizedCode, setMaximizedCode] = useState<string | null>(null);
@@ -85,14 +109,14 @@ export function MyEventsView({
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       {/* Search Bar */}
-      <div className="relative max-w-md mx-auto">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+      <div className="relative max-w-2xl">
+        <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
         <input
           type="text"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Pesquisar meus eventos..."
-          className="w-full pl-10 pr-4 py-2 rounded-full border border-slate-200 bg-white text-xs focus:outline-none focus:border-sky-400"
+          className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-sky-400"
         />
       </div>
 
@@ -360,7 +384,10 @@ export function MyEventsView({
 
                   <button
                     type="button"
-                    onClick={() => setRosterEventId(evt.id)}
+                    onClick={() => {
+                      setRosterNotes('');
+                      setRosterEventId(evt.id);
+                    }}
                     className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
                   >
                     <ClipboardList className="w-3.5 h-3.5 text-sky-600" />
@@ -383,69 +410,194 @@ export function MyEventsView({
         </div>
       )}
 
-      {/* Participant Roster Modal */}
-      {rosterEvent && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-200">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-              <div>
-                <h3 className="font-display font-bold text-base text-slate-900">
-                  Lista de Participantes
-                </h3>
-                <p className="text-xs text-slate-500 truncate">{rosterEvent.title}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRosterEventId(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+      {/* Registro de Presença Modal (Designer PDF Template) */}
+      {rosterEvent && (() => {
+        const totalRows = Math.max(18, rosterRegs.length);
+        const dateLabel =
+          rosterEvent.endDate && rosterEvent.endDate !== rosterEvent.startDate
+            ? `${formatDocumentDate(rosterEvent.startDate)} a ${formatDocumentDate(rosterEvent.endDate)}`
+            : formatDocumentDate(rosterEvent.startDate);
+        const timeLabel = `${rosterEvent.startTime} - ${rosterEvent.endTime}`;
 
-            <div className="p-6 max-h-[65vh] overflow-y-auto">
-              {rosterRegs.length === 0 ? (
-                <p className="text-center text-sm text-slate-500 py-8">
-                  Nenhum participante inscrito até o momento.
-                </p>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {rosterRegs.map((reg) => {
-                    const person = allUsers.find((u) => u.id === reg.userId);
-                    const isPresent = reg.status === 'presente';
-                    return (
-                      <div
-                        key={reg.id}
-                        className="py-3 flex flex-wrap items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold text-slate-900">
-                            {person?.name || 'Participante'}
-                          </div>
-                          <div className="text-xs text-slate-500">
-                            {person?.email} · {person?.matriculaOrCpf}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onTogglePresence(reg.id)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                            isPresent
-                              ? 'bg-[#C1F4CC] text-emerald-950'
-                              : 'bg-slate-100 hover:bg-emerald-100 text-slate-700'
-                          }`}
-                        >
-                          {isPresent ? 'Presença confirmada ✓' : 'Confirmar presença'}
-                        </button>
-                      </div>
-                    );
-                  })}
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+            <div className="bg-slate-100 rounded-3xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
+              {/* Top Modal Toolbar */}
+              <div className="px-5 py-3.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <h3 className="font-display font-bold text-sm sm:text-base text-slate-900 truncate">
+                    Registro de Presença
+                  </h3>
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#E3F2E8] text-emerald-950 text-[11px] font-semibold tabular-nums">
+                    {rosterRegs.length} {rosterRegs.length === 1 ? 'inscrito' : 'inscritos'}
+                  </span>
                 </div>
-              )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#67E38C] hover:bg-[#4ED878] text-emerald-950 text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    Imprimir / Salvar PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRosterEventId(null)}
+                    aria-label="Fechar registro de presença"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Scrollable Printable Document Sheet */}
+              <div className="overflow-y-auto p-3 sm:p-6 flex-1">
+                <div
+                  id="printable-attendance"
+                  className="bg-white mx-auto max-w-[820px] px-6 py-7 sm:px-10 sm:py-9 shadow-sm border border-slate-200 print:border-0 print:px-8 print:py-6"
+                >
+                  {/* Document Header: IFCE Logo | REGISTRO DE PRESENÇA | SEA IFCE */}
+                  <div className="flex items-center justify-between gap-4 pb-3 border-b-[1.5px] border-slate-600">
+                    <div className="shrink-0">
+                      <IfceCampusLogo compact />
+                    </div>
+                    <h4 className="font-display font-extrabold text-sm sm:text-base tracking-wide text-slate-900 uppercase text-center">
+                      REGISTRO DE PRESENÇA
+                    </h4>
+                    <div className="shrink-0 flex justify-end">
+                      <SeaLogo size="sm" showSubtitle />
+                    </div>
+                  </div>
+
+                  {/* Event Metadata Table */}
+                  <table className="w-full border-collapse mt-5 text-[11px] text-slate-900">
+                    <tbody>
+                      {[
+                        { label: 'EVENTO', value: rosterEvent.title },
+                        { label: 'DATA', value: dateLabel },
+                        { label: 'HORÁRIO', value: timeLabel },
+                        { label: 'LOCAL', value: rosterEvent.location },
+                        { label: 'ORGANIZADOR', value: rosterEvent.organizerName },
+                      ].map((row) => (
+                        <tr key={row.label}>
+                          <th
+                            scope="row"
+                            className="w-[21%] bg-[#E0EFE6] border border-[#C6D9CD] px-2.5 py-1.5 text-left font-extrabold tracking-wide uppercase text-slate-900"
+                          >
+                            {row.label}
+                          </th>
+                          <td className="bg-[#F6FBF8] border border-[#C6D9CD] px-3 py-1.5 font-medium text-slate-900">
+                            {row.value}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  {/* Attendance Roster Table */}
+                  <table className="w-full border-collapse mt-4 text-[11px] text-slate-900">
+                    <thead>
+                      <tr className="bg-[#E0EFE6]">
+                        <th className="w-9 border border-[#C6D9CD] px-1.5 py-1.5 text-center font-extrabold uppercase">
+                          Nº
+                        </th>
+                        <th className="w-[29%] border border-[#C6D9CD] px-2 py-1.5 text-center font-extrabold uppercase">
+                          NOME COMPLETO
+                        </th>
+                        <th className="w-[25%] border border-[#C6D9CD] px-2 py-1.5 text-center font-extrabold uppercase">
+                          MATRÍCULA/EMAIL
+                        </th>
+                        <th className="w-[12%] border border-[#C6D9CD] px-1.5 py-1.5 text-center font-extrabold uppercase">
+                          PERFIL
+                        </th>
+                        <th className="w-[17%] border border-[#C6D9CD] px-2 py-1.5 text-center font-extrabold uppercase">
+                          TURMA/CARGO
+                        </th>
+                        <th className="w-[14%] border border-[#C6D9CD] px-1.5 py-1.5 text-center font-extrabold uppercase">
+                          PRESENÇA
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Array.from({ length: totalRows }, (_, idx) => {
+                        const reg = rosterRegs[idx];
+                        const person = reg
+                          ? allUsers.find((u) => u.id === reg.userId)
+                          : undefined;
+                        const isPresent = reg?.status === 'presente';
+                        const rowBg = idx % 2 === 1 ? 'bg-[#F6FBF8]' : 'bg-white';
+
+                        return (
+                          <tr key={reg ? reg.id : `empty-row-${idx}`} className={rowBg}>
+                            <td className="border border-[#C6D9CD] px-1.5 py-1 text-center tabular-nums text-slate-700 h-6">
+                              {idx + 1}
+                            </td>
+                            <td className="border border-[#C6D9CD] px-2 py-1 font-medium text-slate-900 break-words">
+                              {person?.name ?? ''}
+                            </td>
+                            <td className="border border-[#C6D9CD] px-2 py-1 text-slate-700 break-all tabular-nums">
+                              {person ? person.matriculaOrCpf || person.email : ''}
+                            </td>
+                            <td className="border border-[#C6D9CD] px-1.5 py-1 text-center text-slate-700">
+                              {person ? formatProfileLabel(person.role) : ''}
+                            </td>
+                            <td className="border border-[#C6D9CD] px-2 py-1 text-slate-700 break-words">
+                              {person?.roleTitle ?? ''}
+                            </td>
+                            <td className="border border-[#C6D9CD] px-1.5 py-0.5 text-center">
+                              {reg ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onTogglePresence(reg.id)}
+                                  title="Alternar presença"
+                                  className={`inline-flex items-center justify-center px-2 py-0.5 rounded text-[10px] font-bold transition-colors cursor-pointer print:bg-transparent print:px-0 ${
+                                    isPresent
+                                      ? 'bg-[#C1F4CC] text-emerald-950 print:text-slate-900'
+                                      : 'bg-slate-100 hover:bg-emerald-100 text-slate-600 print:text-transparent'
+                                  }`}
+                                >
+                                  {isPresent ? 'Presente ✓' : 'Marcar'}
+                                </button>
+                              ) : null}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+
+                  {/* Observations & Organizer Signature */}
+                  <div className="mt-7 space-y-5 text-[11px] font-bold text-slate-900">
+                    <div className="flex items-end gap-2">
+                      <span className="shrink-0">Observações:</span>
+                      <input
+                        type="text"
+                        value={rosterNotes}
+                        onChange={(e) => setRosterNotes(e.target.value)}
+                        aria-label="Observações da lista de presença"
+                        className="flex-1 border-b border-slate-700 bg-transparent px-1 pb-0.5 text-[11px] font-normal text-slate-800 focus:outline-none focus:border-emerald-600"
+                      />
+                    </div>
+
+                    <div className="flex items-end gap-2">
+                      <span className="shrink-0">Assinatura do organizador:</span>
+                      <div className="w-64 sm:w-80 border-b border-slate-700 h-4" />
+                    </div>
+                  </div>
+
+                  {/* Document Footer */}
+                  <div className="mt-10 pt-2 text-center text-[10px] text-slate-500">
+                    SEA • Sistema de Eventos Acadêmicos | IFCE
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* "infor. codigo de presença" Modal (matches Screenshot 202053) */}
       {infoModalOpen && (

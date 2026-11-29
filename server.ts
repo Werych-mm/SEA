@@ -114,7 +114,7 @@ function createInitialDb(): DatabaseSchema {
       name: 'Prof. Dr. Carlos Eduardo Lima',
       email: 'carlos.lima@gmail.com',
       password: hashPassword('123'),
-      matriculaOrCpf: 'SIAPE 1849201',
+      matriculaOrCpf: '1849201',
       birthDate: '1984-05-14',
       role: UserRole.Docente,
       roleTitle: 'Docente — Sistemas de Informação',
@@ -134,7 +134,7 @@ function createInitialDb(): DatabaseSchema {
       name: 'Profa. Ma. Mariana Albuquerque',
       email: 'mariana.albuquerque@gmail.com',
       password: hashPassword('123'),
-      matriculaOrCpf: 'SIAPE 2190443',
+      matriculaOrCpf: '2190443',
       birthDate: '1989-11-02',
       role: UserRole.Docente,
       roleTitle: 'Docente — Núcleo de Saúde e Humanidades',
@@ -174,10 +174,9 @@ function createInitialDb(): DatabaseSchema {
       name: 'João Pedro Vasconcelos',
       email: 'joao.vasconcelos@gmail.com',
       password: hashPassword('123'),
-      matriculaOrCpf: '048.392.113-90',
-      birthDate: '1999-08-19',
+      matriculaOrCpf: '',
       role: UserRole.Externo,
-      roleTitle: 'Participante Externo — Comunidade Regional',
+      roleTitle: 'Participante — Não sou do campus',
       bio: 'Desenvolvedor full-stack egresso e participante ativo dos minicursos e eventos abertos à comunidade no Campus Cedro.',
       blocked: false,
       followers: [],
@@ -506,6 +505,14 @@ function loadDb(): DatabaseSchema {
         next.blocked = false;
         changed = true;
       }
+      if (next.matriculaOrCpf === '048.392.113-90' || next.matriculaOrCpf === 'Não informado') {
+        next.matriculaOrCpf = '';
+        changed = true;
+      }
+      if (next.matriculaOrCpf && /^SIAPE\s+\d+$/i.test(next.matriculaOrCpf)) {
+        next.matriculaOrCpf = next.matriculaOrCpf.replace(/^SIAPE\s+/i, '');
+        changed = true;
+      }
       return next;
     });
 
@@ -588,15 +595,17 @@ async function startServer() {
       expectedRole?: UserRole;
     };
     const normalized = (identifier || '').trim().toLowerCase();
-    const user = db.users.find(
-      (u) =>
-        u.email.toLowerCase() === normalized ||
-        u.matriculaOrCpf.toLowerCase() === normalized
-    );
+    const user = normalized
+      ? db.users.find(
+          (u) =>
+            u.email.toLowerCase() === normalized ||
+            (Boolean(u.matriculaOrCpf) && u.matriculaOrCpf!.toLowerCase() === normalized)
+        )
+      : undefined;
 
     if (!user || !verifyPassword(password || '', user.password)) {
       res.status(401).json({
-        error: 'Credenciais inválidas. Verifique seu e-mail/matrícula e senha.',
+        error: 'Credenciais inválidas. Verifique seus dados de acesso e senha.',
       });
       return;
     }
@@ -631,7 +640,6 @@ async function startServer() {
       email,
       password,
       matriculaOrCpf,
-      birthDate,
       role,
       roleTitle,
       bio,
@@ -646,6 +654,24 @@ async function startServer() {
     if (role === UserRole.Admin) {
       res.status(403).json({ error: 'Não é permitido cadastrar conta administrativa por esta rota.' });
       return;
+    }
+
+    if (/\d/.test(name)) {
+      res.status(400).json({ error: 'O nome de usuário não pode conter números.' });
+      return;
+    }
+
+    const cleanDoc = (matriculaOrCpf || '').trim();
+    if (role === UserRole.Docente || role === UserRole.Estudante) {
+      if (!cleanDoc || !/^\d+$/.test(cleanDoc)) {
+        res.status(400).json({
+          error:
+            role === UserRole.Docente
+              ? 'O SIAPE deve conter apenas números.'
+              : 'A matrícula deve conter apenas números.',
+        });
+        return;
+      }
     }
 
     const emailLower = email.trim().toLowerCase();
@@ -665,8 +691,7 @@ async function startServer() {
       name: name.trim(),
       email: email.trim(),
       password: hashPassword(password),
-      matriculaOrCpf: (matriculaOrCpf || '').trim() || 'Não informado',
-      birthDate: birthDate || '2000-01-01',
+      matriculaOrCpf: cleanDoc,
       role,
       roleTitle:
         (roleTitle || '').trim() ||
@@ -674,7 +699,7 @@ async function startServer() {
           ? 'Docente — IFCE Campus Cedro'
           : role === UserRole.Estudante
             ? 'Estudante — IFCE Campus Cedro'
-            : 'Participante Externo'),
+            : 'Não sou do campus'),
       bio: (bio || '').trim() || 'Membro da comunidade acadêmica do SEA IFCE.',
       avatarUrl,
       blocked: false,
@@ -752,11 +777,29 @@ async function startServer() {
       notificationPrefs,
     } = req.body as Partial<StoredUser>;
 
-    if (name !== undefined) user.name = name;
+    if (name !== undefined) {
+      if (!name.trim() || /\d/.test(name)) {
+        res.status(400).json({ error: 'O nome de usuário não pode conter números.' });
+        return;
+      }
+      user.name = name.trim();
+    }
     if (roleTitle !== undefined) user.roleTitle = roleTitle;
     if (bio !== undefined) user.bio = bio;
     if (email !== undefined) user.email = email;
-    if (matriculaOrCpf !== undefined) user.matriculaOrCpf = matriculaOrCpf;
+    if (matriculaOrCpf !== undefined) {
+      const targetRole = role ?? user.role;
+      const cleanDocUpdate = matriculaOrCpf.trim();
+      if (
+        (targetRole === UserRole.Docente || targetRole === UserRole.Estudante) &&
+        cleanDocUpdate &&
+        !/^\d+$/.test(cleanDocUpdate)
+      ) {
+        res.status(400).json({ error: 'SIAPE e Matrícula devem conter apenas números.' });
+        return;
+      }
+      user.matriculaOrCpf = cleanDocUpdate;
+    }
     if (password && password.trim().length > 0) user.password = hashPassword(password.trim());
     if (role !== undefined) {
       if (role === UserRole.Admin && !isAdmin) {
