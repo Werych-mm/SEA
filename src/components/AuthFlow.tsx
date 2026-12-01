@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { SeaLogo } from './BrandLogo';
 import { UserAccount, UserRole } from '../types';
+import authBannerImg from '../assets/banner_c88b2393.png';
 
 interface AuthFlowProps {
   onAuthenticated: (user: UserAccount, token: string) => void;
@@ -284,7 +285,7 @@ export function AuthFlow({ onAuthenticated }: AuthFlowProps) {
       {/* Large-screen (notebook/PC) side-by-side left banner */}
       <div className="hidden lg:flex lg:items-center lg:justify-start lg:h-screen lg:sticky lg:top-0 shrink-0 bg-white">
         <img
-          src="/assets/aistudio/banner_c88b2393.png"
+          src={authBannerImg}
           alt="SEA IFCE — Sistema de eventos acadêmicos"
           className="h-screen w-auto max-w-[54vw] object-contain object-left select-none"
         />

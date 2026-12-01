@@ -1,4 +1,6 @@
 import React from 'react';
+import seaLogoFooter from '../assets/SEA__4_-removebg-preview_1_6d590982.png';
+import seaLogoDefault from '../assets/1_1_7d50df76.png';
 
 export function SeaLogo({
   size = 'md',
@@ -13,7 +15,7 @@ export function SeaLogo({
     return (
       <div className="inline-flex items-center select-none overflow-hidden py-0.5">
         <img
-          src="/assets/aistudio/SEA__4_-removebg-preview_1_6d590982.png"
+          src={seaLogoFooter}
           alt="SEA IFCE — Sistema de eventos acadêmicos"
           className="h-24 sm:h-28 w-auto object-contain -my-5"
         />
@@ -33,7 +35,7 @@ export function SeaLogo({
   return (
     <div className="inline-flex flex-col items-center lg:items-start select-none">
       <img
-        src="/assets/aistudio/1_1_7d50df76.png"
+        src={seaLogoDefault}
         alt="SEA IFCE"
         className={`${imgHeight} w-auto object-contain`}
       />
