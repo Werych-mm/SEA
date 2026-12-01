@@ -115,7 +115,7 @@ export function CreateEventView({
     editingEvent?.eventType || EventType.Palestra
   );
   const [institutionalOnly, setInstitutionalOnly] = useState(
-    editingEvent?.institutionalOnly || false
+    editingEvent?.institutionalOnly ?? true
   );
   const [generateCertificate, setGenerateCertificate] = useState(
     editingEvent?.generateCertificate ?? true
@@ -517,11 +517,11 @@ export function CreateEventView({
               <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={!institutionalOnly}
-                  onChange={(e) => setInstitutionalOnly(!e.target.checked)}
+                  checked={institutionalOnly}
+                  onChange={(e) => setInstitutionalOnly(e.target.checked)}
                   className="mt-0.5 w-4 h-4 rounded border-sky-400 text-sky-600 focus:ring-sky-200"
                 />
-                <span>Permitir que participantes externos se cadastrem no evento</span>
+                <span>Permitir que apenas docentes e estudantes se cadastrem no evento</span>
               </label>
 
               <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
