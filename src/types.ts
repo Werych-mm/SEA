@@ -138,3 +138,10 @@ export interface CertificateData {
   kind: 'participacao' | 'apresentacao';
   paperTitle?: string;
 }
+
+export function canViewerFollowUser(viewerRole: UserRole, targetRole: UserRole): boolean {
+  if (viewerRole === UserRole.Admin || viewerRole === UserRole.Docente) {
+    return true;
+  }
+  return targetRole === UserRole.Docente || targetRole === UserRole.Admin;
+}

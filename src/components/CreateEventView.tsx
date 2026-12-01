@@ -41,6 +41,58 @@ interface CreateEventViewProps {
   onCancel: () => void;
 }
 
+function parseTimeToMinutes(timeStr: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec((timeStr || '').trim());
+  if (!match) return null;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+function computeWorkloadAndValidate(
+  startDate: string,
+  endDate: string,
+  startTime: string,
+  endTime: string
+): { hours: number; error: string | null } {
+  const sDate = (startDate || '').trim();
+  const eDate = (endDate || startDate || '').trim();
+  if (sDate && eDate && eDate < sDate) {
+    return {
+      hours: 0,
+      error: 'A data final não pode ser anterior à data inicial.',
+    };
+  }
+
+  const startMins = parseTimeToMinutes(startTime);
+  const endMins = parseTimeToMinutes(endTime);
+  if (startMins === null || endMins === null) {
+    return {
+      hours: 0,
+      error: 'Informe horários válidos de início e término.',
+    };
+  }
+  if (endMins <= startMins) {
+    return {
+      hours: 0,
+      error: 'A hora final deve ser posterior à hora inicial.',
+    };
+  }
+
+  let days = 1;
+  if (sDate && eDate) {
+    const t1 = new Date(`${sDate}T00:00:00Z`).getTime();
+    const t2 = new Date(`${eDate}T00:00:00Z`).getTime();
+    if (!Number.isNaN(t1) && !Number.isNaN(t2) && t2 >= t1) {
+      days = Math.max(1, Math.round((t2 - t1) / (1000 * 60 * 60 * 24)) + 1);
+    }
+  }
+
+  const totalHours = Math.max(0.5, Math.round(((endMins - startMins) * days / 60) * 10) / 10);
+  return { hours: totalHours, error: null };
+}
+
 export function CreateEventView({
   user,
   editingEvent,
@@ -89,6 +141,34 @@ export function CreateEventView({
   const [subCert, setSubCert] = useState(true);
 
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [subError, setSubError] = useState<string | null>(null);
+
+  const mainTimeStatus = computeWorkloadAndValidate(startDate, endDate, startTime, endTime);
+  const subTimeStatus = computeWorkloadAndValidate(
+    subStartDate || startDate,
+    subEndDate || subStartDate || startDate,
+    subStartTime,
+    subEndTime
+  );
+
+  function syncWorkloadFromSchedule(
+    nextStartDate: string,
+    nextEndDate: string,
+    nextStartTime: string,
+    nextEndTime: string
+  ) {
+    const result = computeWorkloadAndValidate(
+      nextStartDate,
+      nextEndDate,
+      nextStartTime,
+      nextEndTime
+    );
+    if (!result.error && result.hours > 0) {
+      setWorkloadHours(String(result.hours));
+      setFormError(null);
+    }
+  }
 
   function handleBannerUpload(
     e: React.ChangeEvent<HTMLInputElement>,
@@ -117,10 +197,20 @@ export function CreateEventView({
     setSubType(EventType.Oficina);
     setSubInstOnly(false);
     setSubCert(true);
+    setSubError(null);
   }
 
   function handleSaveSubevent() {
-    if (!subTitle.trim()) return;
+    if (!subTitle.trim()) {
+      setSubError('Informe o título do subevento.');
+      return;
+    }
+    if (subTimeStatus.error) {
+      setSubError(subTimeStatus.error);
+      return;
+    }
+    setSubError(null);
+
     const item: SubeventItem = {
       id: editingSubId || `sub-${Date.now()}`,
       title: subTitle.trim(),
@@ -136,7 +226,7 @@ export function CreateEventView({
       eventType: subType,
       institutionalOnly: subInstOnly,
       generateCertificate: subCert,
-      workloadHours: 4,
+      workloadHours: subTimeStatus.hours,
     };
 
     if (editingSubId) {
@@ -150,6 +240,11 @@ export function CreateEventView({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (mainTimeStatus.error) {
+      setFormError(mainTimeStatus.error);
+      return;
+    }
+    setFormError(null);
     setSaving(true);
     try {
       await onSaveEvent(
@@ -165,7 +260,7 @@ export function CreateEventView({
           startTime,
           endTime,
           maxSlots: Number(maxSlots) || 50,
-          workloadHours: Number(workloadHours) || 4,
+          workloadHours: Number(workloadHours) || mainTimeStatus.hours,
           eventType,
           status: editingEvent?.status || EventStatus.EmAndamento,
           institutionalOnly,
@@ -227,24 +322,6 @@ export function CreateEventView({
                   className="hidden"
                 />
               </label>
-
-              {/* Quick institutional banner presets */}
-              <div className="flex flex-wrap gap-1.5">
-                {PRESET_BANNERS.map((p) => (
-                  <button
-                    key={p.url}
-                    type="button"
-                    onClick={() => setBannerUrl(p.url)}
-                    className={`text-[10px] px-2 py-0.5 rounded-md border cursor-pointer ${
-                      bannerUrl === p.url
-                        ? 'bg-[#C1F4CC] border-emerald-500 text-emerald-950 font-semibold'
-                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    {p.label.split(' ')[0]}
-                  </button>
-                ))}
-              </div>
             </div>
 
             <div className="md:col-span-8 space-y-4">
@@ -307,7 +384,11 @@ export function CreateEventView({
                 type="date"
                 required
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setStartDate(val);
+                  syncWorkloadFromSchedule(val, endDate, startTime, endTime);
+                }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-sky-400"
               />
             </div>
@@ -317,8 +398,13 @@ export function CreateEventView({
               </label>
               <input
                 type="date"
+                min={startDate || undefined}
                 value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEndDate(val);
+                  syncWorkloadFromSchedule(startDate, val, startTime, endTime);
+                }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-sky-400"
               />
             </div>
@@ -330,22 +416,41 @@ export function CreateEventView({
                 type="time"
                 required
                 value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setStartTime(val);
+                  syncWorkloadFromSchedule(startDate, endDate, val, endTime);
+                }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-sky-400"
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Hora final
+                Hora final <span className="text-emerald-600">*</span>
               </label>
               <input
                 type="time"
+                required
                 value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-sky-400"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEndTime(val);
+                  syncWorkloadFromSchedule(startDate, endDate, startTime, val);
+                }}
+                className={`w-full px-3 py-2 rounded-xl border text-sm focus:outline-none ${
+                  mainTimeStatus.error
+                    ? 'border-rose-400 bg-rose-50/40 focus:border-rose-500'
+                    : 'border-slate-200 focus:border-sky-400'
+                }`}
               />
             </div>
           </div>
+
+          {(mainTimeStatus.error || formError) && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2 text-xs text-rose-700 font-medium">
+              {mainTimeStatus.error || formError}
+            </div>
+          )}
         </section>
 
         {/* Detalhes adicionais */}
@@ -379,7 +484,8 @@ export function CreateEventView({
                     <Clock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="number"
-                      min={1}
+                      min={0.5}
+                      step="0.5"
                       value={workloadHours}
                       onChange={(e) => setWorkloadHours(e.target.value)}
                       className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm tabular-nums focus:outline-none focus:border-sky-400"
@@ -411,11 +517,11 @@ export function CreateEventView({
               <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={institutionalOnly}
-                  onChange={(e) => setInstitutionalOnly(e.target.checked)}
+                  checked={!institutionalOnly}
+                  onChange={(e) => setInstitutionalOnly(!e.target.checked)}
                   className="mt-0.5 w-4 h-4 rounded border-sky-400 text-sky-600 focus:ring-sky-200"
                 />
-                <span>Permitir que apenas alunos e docentes se cadastrem no evento</span>
+                <span>Permitir que participantes externos se cadastrem no evento</span>
               </label>
 
               <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
@@ -669,6 +775,10 @@ export function CreateEventView({
                 </div>
 
                 <div className="space-y-2">
+                  <div className="text-[11px] font-medium text-emerald-700">
+                    Carga horária estimada:{' '}
+                    <strong>{subTimeStatus.error ? '—' : `${subTimeStatus.hours}h`}</strong>
+                  </div>
                   <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
                     <input
                       type="checkbox"
@@ -688,11 +798,18 @@ export function CreateEventView({
                 </div>
               </div>
 
+              {(subTimeStatus.error || subError) && (
+                <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700 font-medium">
+                  {subTimeStatus.error || subError}
+                </div>
+              )}
+
               <div className="flex justify-center pt-1">
                 <button
                   type="button"
                   onClick={handleSaveSubevent}
-                  className="px-6 py-2 rounded-xl bg-[#10A5E8] hover:bg-[#0D91CD] text-white font-semibold text-xs transition-colors cursor-pointer"
+                  disabled={Boolean(subTimeStatus.error)}
+                  className="px-6 py-2 rounded-xl bg-[#10A5E8] hover:bg-[#0D91CD] disabled:opacity-50 text-white font-semibold text-xs transition-colors cursor-pointer"
                 >
                   Salvar subevento
                 </button>
@@ -704,7 +821,7 @@ export function CreateEventView({
         <div className="flex justify-end pt-2">
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || Boolean(mainTimeStatus.error)}
             className="px-7 py-2.5 rounded-xl bg-[#6EE792] hover:bg-[#52D97B] text-emerald-950 font-semibold text-sm transition-colors cursor-pointer disabled:opacity-60"
           >
             {saving

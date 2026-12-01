@@ -27,6 +27,7 @@ interface HomeViewProps {
   onRegisterClick: (event: EventItem) => void;
   onEditEvent: (event: EventItem) => void;
   onSendAnnouncement: (event: EventItem) => void;
+  onCancelEvent?: (event: EventItem) => void;
   onDeleteEvent: (event: EventItem) => void;
 }
 
@@ -42,6 +43,7 @@ export function HomeView({
   onRegisterClick,
   onEditEvent,
   onSendAnnouncement,
+  onCancelEvent,
   onDeleteEvent,
 }: HomeViewProps) {
   const [carouselIdx, setCarouselIdx] = useState(0);
@@ -185,6 +187,7 @@ export function HomeView({
                   canManage={canManage}
                   onEditEvent={onEditEvent}
                   onSendAnnouncement={onSendAnnouncement}
+                  onCancelEvent={onCancelEvent}
                   onDeleteEvent={onDeleteEvent}
                 />
               );
@@ -320,7 +323,7 @@ export function HomeView({
         <div
           onMouseEnter={() => setCarouselPaused(true)}
           onMouseLeave={() => setCarouselPaused(false)}
-          className="lg:col-span-7 bg-[#EBF9EF] border border-[#D4F2DD] rounded-3xl p-5 sm:p-6 flex flex-col justify-between relative overflow-hidden"
+          className="lg:col-span-7 bg-[#EBF9EF] border border-[#D4F2DD] rounded-3xl p-5 sm:p-6 flex flex-col justify-between relative overflow-hidden isolate"
         >
           <div className="flex items-center justify-between mb-2 px-1">
             <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-900">
@@ -504,6 +507,7 @@ export function HomeView({
                       canManage={canManage}
                       onEditEvent={onEditEvent}
                       onSendAnnouncement={onSendAnnouncement}
+                      onCancelEvent={onCancelEvent}
                       onDeleteEvent={onDeleteEvent}
                     />
                   );

@@ -1,7 +1,9 @@
+import 'dotenv/config';
 import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import nodemailer from 'nodemailer';
 import { createServer as createViteServer } from 'vite';
 import {
   EventItem,
@@ -17,12 +19,23 @@ interface StoredUser extends UserAccount {
   password: string;
 }
 
+interface PendingEmailChange {
+  code: string;
+  newEmail: string;
+  expiresAt: number;
+  attempts: number;
+}
+
 interface DatabaseSchema {
   users: StoredUser[];
   events: EventItem[];
   registrations: Registration[];
   notifications: NotificationItem[];
-  pendingVerifications: Record<string, { code: string; user: StoredUser }>;
+  pendingVerifications: Record<
+    string,
+    { code: string; user: StoredUser; expiresAt?: number; attempts?: number }
+  >;
+  pendingEmailChanges?: Record<string, PendingEmailChange>;
 }
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
@@ -463,6 +476,7 @@ function createInitialDb(): DatabaseSchema {
     registrations,
     notifications,
     pendingVerifications: {},
+    pendingEmailChanges: {},
   };
 }
 
@@ -524,6 +538,11 @@ function loadDb(): DatabaseSchema {
       }
     }
 
+    if (!parsed.pendingEmailChanges) {
+      parsed.pendingEmailChanges = {};
+      changed = true;
+    }
+
     if (changed) {
       fs.writeFileSync(DB_FILE, JSON.stringify(parsed, null, 2), 'utf-8');
     }
@@ -556,6 +575,131 @@ function randomCode(len = 5): string {
   return out;
 }
 
+function isSafeMediaUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith('/')) return true;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function validatePasswordPolicy(pwd: string): string | null {
+  if (!pwd || pwd.length < 6) {
+    return 'A nova senha deve ter pelo menos 6 caracteres.';
+  }
+  if (!/[a-zA-Z]/.test(pwd) || !/\d/.test(pwd)) {
+    return 'A nova senha deve conter pelo menos uma letra e um número.';
+  }
+  return null;
+}
+
+function parseMinutes(timeStr: string): number | null {
+  const m = /^(\d{2}):(\d{2})$/.exec((timeStr || '').trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+function validateAndComputeEventWorkload(params: {
+  startDate: string;
+  endDate: string;
+  startTime: string;
+  endTime: string;
+}): { error?: string; computedHours: number } {
+  const sDate = (params.startDate || '').trim();
+  const eDate = (params.endDate || params.startDate || '').trim();
+  if (sDate && eDate && eDate < sDate) {
+    return { error: 'A data final não pode ser anterior à data inicial.', computedHours: 0 };
+  }
+
+  const startMins = parseMinutes(params.startTime);
+  const endMins = parseMinutes(params.endTime);
+  if (startMins === null || endMins === null) {
+    return { error: 'Informe horários válidos de início e término.', computedHours: 0 };
+  }
+  if (endMins <= startMins) {
+    return {
+      error: 'A hora final deve ser posterior à hora inicial.',
+      computedHours: 0,
+    };
+  }
+
+  let days = 1;
+  if (sDate && eDate) {
+    const d1 = new Date(`${sDate}T00:00:00Z`).getTime();
+    const d2 = new Date(`${eDate}T00:00:00Z`).getTime();
+    if (!Number.isNaN(d1) && !Number.isNaN(d2) && d2 >= d1) {
+      days = Math.max(1, Math.round((d2 - d1) / (1000 * 60 * 60 * 24)) + 1);
+    }
+  }
+  const totalHours = Math.max(1, Math.round(((endMins - startMins) * days / 60) * 10) / 10);
+  return { computedHours: totalHours };
+}
+
+async function sendVerificationEmail(params: {
+  to: string;
+  userName: string;
+  code: string;
+  purpose: 'register' | 'email-change';
+}): Promise<{ emailSent: boolean; reason?: string }> {
+  const host = process.env.SMTP_HOST?.trim();
+  const user = process.env.SMTP_USER?.trim();
+  const pass = process.env.SMTP_PASS?.trim();
+  const port = Number(process.env.SMTP_PORT || 587);
+  const from = process.env.SMTP_FROM?.trim() || user || 'no-reply@sea-ifce.local';
+
+  if (!host || !user || !pass) {
+    return { emailSent: false, reason: 'SMTP_NOT_CONFIGURED' };
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host,
+      port,
+      secure: port === 465,
+      auth: { user, pass },
+    });
+
+    const isEmailChange = params.purpose === 'email-change';
+    const subject = isEmailChange
+      ? 'SEA IFCE — Código de confirmação de alteração de e-mail'
+      : 'SEA IFCE — Código de verificação de cadastro';
+    const intro = isEmailChange
+      ? 'Recebemos uma solicitação para atualizar o endereço de e-mail da sua conta no SEA IFCE Campus Cedro.'
+      : 'Use o código de 5 dígitos abaixo para confirmar seu cadastro no SEA IFCE Campus Cedro:';
+
+    await transporter.sendMail({
+      from: `"SEA IFCE Campus Cedro" <${from}>`,
+      to: params.to,
+      subject,
+      text: `Olá, ${params.userName}!\n\n${intro}\n\nCódigo de verificação: ${params.code}\n\nEste código expira em 15 minutos.`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; border: 1px solid #d1fae5; border-radius: 16px; padding: 24px; background: #ffffff;">
+          <h2 style="color: #065f46; margin: 0 0 12px;">SEA • IFCE Campus Cedro</h2>
+          <p style="color: #334155; font-size: 14px; line-height: 1.5;">Olá, <strong>${params.userName.replace(/[<>&"]/g, '')}</strong>!</p>
+          <p style="color: #475569; font-size: 14px; line-height: 1.5;">${intro}</p>
+          <div style="margin: 24px 0; padding: 16px; border-radius: 12px; background: #ecfdf5; border: 1px solid #86efac; text-align: center;">
+            <span style="font-family: monospace; font-size: 28px; font-weight: bold; letter-spacing: 8px; color: #064e3b;">${params.code}</span>
+          </div>
+          <p style="color: #64748b; font-size: 12px;">Este código é válido por 15 minutos. Caso não tenha solicitado, ignore esta mensagem.</p>
+        </div>
+      `,
+    });
+
+    return { emailSent: true };
+  } catch (err) {
+    console.error('Erro ao enviar e-mail SMTP:', err);
+    return { emailSent: false, reason: 'SMTP_SEND_ERROR' };
+  }
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '5mb' }));
@@ -578,9 +722,33 @@ async function startServer() {
   // Bootstrap application data
   app.get('/api/bootstrap', (req, res) => {
     const currentUser = getAuthUser(req);
+    if (!currentUser) {
+      res.json({
+        user: null,
+        users: [],
+        events: [],
+        registrations: [],
+        notifications: [],
+      });
+      return;
+    }
+
+    const canSeeAllUsers =
+      currentUser.role === UserRole.Admin || currentUser.role === UserRole.Docente;
+    const visibleUsers = canSeeAllUsers
+      ? db.users.map(sanitizeUser)
+      : db.users
+          .filter(
+            (u) =>
+              u.id === currentUser.id ||
+              u.role === UserRole.Docente ||
+              u.role === UserRole.Admin
+          )
+          .map(sanitizeUser);
+
     res.json({
-      user: currentUser ? sanitizeUser(currentUser) : null,
-      users: db.users.map(sanitizeUser),
+      user: sanitizeUser(currentUser),
+      users: visibleUsers,
       events: db.events,
       registrations: db.registrations,
       notifications: db.notifications,
@@ -633,8 +801,8 @@ async function startServer() {
     res.json({ user: sanitizeUser(user), token });
   });
 
-  // Multi-step registration: any valid email (Gmail / personal / academic)
-  app.post('/api/auth/register', (req, res) => {
+  // Multi-step registration: sends verification code to user's email
+  app.post('/api/auth/register', async (req, res) => {
     const {
       name,
       email,
@@ -685,7 +853,12 @@ async function startServer() {
       return;
     }
 
-    const code = String(Math.floor(10000 + Math.random() * 90000));
+    if (avatarUrl && !isSafeMediaUrl(avatarUrl)) {
+      res.status(400).json({ error: 'Formato de imagem inválido.' });
+      return;
+    }
+
+    const code = String(crypto.randomInt(10000, 100000));
     const newUser: StoredUser = {
       id: `usr-${Date.now()}`,
       name: name.trim(),
@@ -699,7 +872,7 @@ async function startServer() {
           ? 'Docente — IFCE Campus Cedro'
           : role === UserRole.Estudante
             ? 'Estudante — IFCE Campus Cedro'
-            : 'Não sou do campus'),
+            : 'Participante externo'),
       bio: (bio || '').trim() || 'Membro da comunidade acadêmica do SEA IFCE.',
       avatarUrl,
       blocked: false,
@@ -713,13 +886,56 @@ async function startServer() {
       },
     };
 
-    db.pendingVerifications[emailLower] = { code, user: newUser };
+    db.pendingVerifications[emailLower] = {
+      code,
+      user: newUser,
+      expiresAt: Date.now() + 15 * 60 * 1000,
+      attempts: 0,
+    };
     saveDb(db);
+
+    const delivery = await sendVerificationEmail({
+      to: newUser.email,
+      userName: newUser.name,
+      code,
+      purpose: 'register',
+    });
 
     res.json({
       verificationRequired: true,
       email: newUser.email,
-      demoCode: code,
+      emailSent: delivery.emailSent,
+      ...(delivery.emailSent ? {} : { demoCode: code }),
+    });
+  });
+
+  // Resend registration verification code
+  app.post('/api/auth/resend-verification', async (req, res) => {
+    const { email } = req.body as { email?: string };
+    const emailLower = (email || '').trim().toLowerCase();
+    const pending = db.pendingVerifications[emailLower];
+    if (!pending) {
+      res.status(404).json({ error: 'Solicitação de verificação não encontrada.' });
+      return;
+    }
+
+    const code = String(crypto.randomInt(10000, 100000));
+    pending.code = code;
+    pending.expiresAt = Date.now() + 15 * 60 * 1000;
+    pending.attempts = 0;
+    saveDb(db);
+
+    const delivery = await sendVerificationEmail({
+      to: pending.user.email,
+      userName: pending.user.name,
+      code,
+      purpose: 'register',
+    });
+
+    res.json({
+      email: pending.user.email,
+      emailSent: delivery.emailSent,
+      ...(delivery.emailSent ? {} : { demoCode: code }),
     });
   });
 
@@ -732,7 +948,17 @@ async function startServer() {
       res.status(404).json({ error: 'Solicitação de verificação não encontrada.' });
       return;
     }
+    if (pending.expiresAt && Date.now() > pending.expiresAt) {
+      res.status(400).json({ error: 'O código expirou. Clique em "Reenviar" para obter um novo.' });
+      return;
+    }
+    if ((pending.attempts || 0) >= 5) {
+      res.status(429).json({ error: 'Muitas tentativas inválidas. Solicite um novo código.' });
+      return;
+    }
     if (pending.code !== (code || '').trim()) {
+      pending.attempts = (pending.attempts || 0) + 1;
+      saveDb(db);
       res.status(400).json({ error: 'Código de verificação inválido. Tente novamente.' });
       return;
     }
@@ -744,6 +970,148 @@ async function startServer() {
     res.json({ user: sanitizeUser(pending.user), token });
   });
 
+  // Step 1 of secure email change: verify current password and send 5-digit code to new email
+  app.post('/api/auth/request-email-change', async (req, res) => {
+    const authUser = getAuthUser(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Autenticação necessária.' });
+      return;
+    }
+
+    const { currentPassword, newEmail } = req.body as {
+      currentPassword?: string;
+      newEmail?: string;
+    };
+
+    if (!currentPassword || !verifyPassword(currentPassword, authUser.password)) {
+      res.status(401).json({ error: 'Senha atual incorreta. Verifique para continuar.' });
+      return;
+    }
+
+    const trimmedEmail = (newEmail || '').trim();
+    const lowerNew = trimmedEmail.toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lowerNew)) {
+      res.status(400).json({ error: 'Informe um novo endereço de e-mail válido.' });
+      return;
+    }
+    if (lowerNew === authUser.email.toLowerCase()) {
+      res.status(400).json({ error: 'O novo e-mail deve ser diferente do e-mail atual.' });
+      return;
+    }
+    if (db.users.some((u) => u.id !== authUser.id && u.email.toLowerCase() === lowerNew)) {
+      res.status(409).json({ error: 'Este e-mail já está em uso por outra conta.' });
+      return;
+    }
+
+    const code = String(crypto.randomInt(10000, 100000));
+    db.pendingEmailChanges = db.pendingEmailChanges || {};
+    db.pendingEmailChanges[authUser.id] = {
+      code,
+      newEmail: trimmedEmail,
+      expiresAt: Date.now() + 15 * 60 * 1000,
+      attempts: 0,
+    };
+    saveDb(db);
+
+    const delivery = await sendVerificationEmail({
+      to: trimmedEmail,
+      userName: authUser.name,
+      code,
+      purpose: 'email-change',
+    });
+
+    res.json({
+      verificationRequired: true,
+      newEmail: trimmedEmail,
+      emailSent: delivery.emailSent,
+      ...(delivery.emailSent ? {} : { demoCode: code }),
+    });
+  });
+
+  // Step 2 of secure email change: verify 5-digit code
+  app.post('/api/auth/confirm-email-change', (req, res) => {
+    const authUser = getAuthUser(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Autenticação necessária.' });
+      return;
+    }
+
+    const { code } = req.body as { code?: string };
+    const pending = db.pendingEmailChanges?.[authUser.id];
+    if (!pending) {
+      res.status(404).json({ error: 'Nenhuma solicitação de alteração de e-mail pendente.' });
+      return;
+    }
+    if (Date.now() > pending.expiresAt) {
+      delete db.pendingEmailChanges![authUser.id];
+      saveDb(db);
+      res.status(400).json({ error: 'Código expirado. Solicite uma nova alteração de e-mail.' });
+      return;
+    }
+    if (pending.attempts >= 5) {
+      delete db.pendingEmailChanges![authUser.id];
+      saveDb(db);
+      res.status(429).json({ error: 'Limite de tentativas excedido. Inicie a alteração novamente.' });
+      return;
+    }
+    if (pending.code !== (code || '').trim()) {
+      pending.attempts += 1;
+      saveDb(db);
+      res.status(400).json({ error: 'Código de confirmação inválido.' });
+      return;
+    }
+
+    const lowerNew = pending.newEmail.toLowerCase();
+    if (db.users.some((u) => u.id !== authUser.id && u.email.toLowerCase() === lowerNew)) {
+      res.status(409).json({ error: 'Este e-mail já foi cadastrado em outra conta.' });
+      return;
+    }
+
+    authUser.email = pending.newEmail;
+    delete db.pendingEmailChanges![authUser.id];
+    saveDb(db);
+    res.json({ user: sanitizeUser(authUser) });
+  });
+
+  // Secure password change: verifies current password, confirmation match, and password strength
+  app.post('/api/auth/change-password', (req, res) => {
+    const authUser = getAuthUser(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Autenticação necessária.' });
+      return;
+    }
+
+    const { currentPassword, newPassword, confirmPassword } = req.body as {
+      currentPassword?: string;
+      newPassword?: string;
+      confirmPassword?: string;
+    };
+
+    if (!currentPassword || !verifyPassword(currentPassword, authUser.password)) {
+      res.status(401).json({ error: 'A senha atual informada está incorreta.' });
+      return;
+    }
+    if (!newPassword || newPassword !== confirmPassword) {
+      res.status(400).json({ error: 'A nova senha e a confirmação não coincidem.' });
+      return;
+    }
+    if (currentPassword === newPassword) {
+      res.status(400).json({ error: 'A nova senha deve ser diferente da senha atual.' });
+      return;
+    }
+
+    const policyErr = validatePasswordPolicy(newPassword);
+    if (policyErr) {
+      res.status(400).json({ error: policyErr });
+      return;
+    }
+
+    authUser.password = hashPassword(newPassword);
+    saveDb(db);
+    const token = signSessionToken(authUser.id);
+    res.json({ user: sanitizeUser(authUser), token });
+  });
+
   // Update profile / account / notification settings / admin moderation
   app.put('/api/users/:id', (req, res) => {
     const authUser = getAuthUser(req);
@@ -752,6 +1120,7 @@ async function startServer() {
       return;
     }
     const isAdmin = authUser.role === UserRole.Admin;
+    const isManagingOtherAsAdmin = isAdmin && authUser.id !== req.params.id;
     if (authUser.id !== req.params.id && !isAdmin) {
       res.status(403).json({ error: 'Sem permissão para editar este usuário.' });
       return;
@@ -784,11 +1153,51 @@ async function startServer() {
       }
       user.name = name.trim();
     }
-    if (roleTitle !== undefined) user.roleTitle = roleTitle;
+    if (role !== undefined && role !== user.role) {
+      if (!isAdmin) {
+        res.status(403).json({
+          error: 'Apenas administradores podem alterar o tipo de perfil de um usuário.',
+        });
+        return;
+      }
+      user.role = role;
+    }
+    if (email !== undefined && email.trim().toLowerCase() !== user.email.toLowerCase()) {
+      if (!isManagingOtherAsAdmin) {
+        res.status(400).json({
+          error: 'Para alterar seu e-mail, utilize o fluxo com confirmação de senha e código.',
+        });
+        return;
+      }
+      const nextEmail = email.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+        res.status(400).json({ error: 'Informe um e-mail válido.' });
+        return;
+      }
+      if (db.users.some((u) => u.id !== user.id && u.email.toLowerCase() === nextEmail.toLowerCase())) {
+        res.status(409).json({ error: 'Já existe uma conta utilizando este e-mail.' });
+        return;
+      }
+      user.email = nextEmail;
+    }
+    if (password && password.trim().length > 0) {
+      if (!isManagingOtherAsAdmin) {
+        res.status(400).json({
+          error: 'Para alterar sua senha, confirme a senha atual no procedimento de segurança.',
+        });
+        return;
+      }
+      const policyErr = validatePasswordPolicy(password.trim());
+      if (policyErr) {
+        res.status(400).json({ error: policyErr });
+        return;
+      }
+      user.password = hashPassword(password.trim());
+    }
+    if (roleTitle !== undefined) user.roleTitle = roleTitle.trim();
     if (bio !== undefined) user.bio = bio;
-    if (email !== undefined) user.email = email;
     if (matriculaOrCpf !== undefined) {
-      const targetRole = role ?? user.role;
+      const targetRole = user.role;
       const cleanDocUpdate = matriculaOrCpf.trim();
       if (
         (targetRole === UserRole.Docente || targetRole === UserRole.Estudante) &&
@@ -800,14 +1209,6 @@ async function startServer() {
       }
       user.matriculaOrCpf = cleanDocUpdate;
     }
-    if (password && password.trim().length > 0) user.password = hashPassword(password.trim());
-    if (role !== undefined) {
-      if (role === UserRole.Admin && !isAdmin) {
-        res.status(403).json({ error: 'Apenas administradores podem atribuir perfil Admin.' });
-        return;
-      }
-      user.role = role;
-    }
     if (blocked !== undefined && isAdmin) {
       if (user.id === authUser.id && blocked) {
         res.status(400).json({ error: 'Não é possível bloquear sua própria conta.' });
@@ -815,7 +1216,13 @@ async function startServer() {
       }
       user.blocked = Boolean(blocked);
     }
-    if (avatarUrl !== undefined) user.avatarUrl = avatarUrl;
+    if (avatarUrl !== undefined) {
+      if (avatarUrl && !isSafeMediaUrl(avatarUrl)) {
+        res.status(400).json({ error: 'Formato de imagem inválido.' });
+        return;
+      }
+      user.avatarUrl = avatarUrl;
+    }
     if (showCreatedEventsOnProfile !== undefined) {
       user.showCreatedEventsOnProfile = showCreatedEventsOnProfile;
     }
@@ -854,7 +1261,7 @@ async function startServer() {
     res.json({ deleted: true });
   });
 
-  // Follow / unfollow organizer
+  // Follow / unfollow organizer (Estudante & Externo can only follow Docente or Admin)
   app.post('/api/users/:id/follow', (req, res) => {
     const authUser = getAuthUser(req);
     if (!authUser) {
@@ -864,6 +1271,20 @@ async function startServer() {
     const target = db.users.find((u) => u.id === req.params.id);
     if (!target) {
       res.status(404).json({ error: 'Usuário não encontrado.' });
+      return;
+    }
+    if (target.id === authUser.id) {
+      res.status(400).json({ error: 'Não é possível seguir o próprio perfil.' });
+      return;
+    }
+    if (
+      (authUser.role === UserRole.Estudante || authUser.role === UserRole.Externo) &&
+      target.role !== UserRole.Docente &&
+      target.role !== UserRole.Admin
+    ) {
+      res.status(403).json({
+        error: 'Estudantes e participantes externos só podem seguir docentes e administradores.',
+      });
       return;
     }
 
@@ -897,6 +1318,41 @@ async function startServer() {
     }
 
     const body = req.body as Partial<EventItem>;
+    const startDate = body.startDate || '2026-12-01';
+    const endDate = body.endDate || startDate;
+    const startTime = body.startTime || '08:00';
+    const endTime = body.endTime || '12:00';
+
+    const mainValidation = validateAndComputeEventWorkload({
+      startDate,
+      endDate,
+      startTime,
+      endTime,
+    });
+    if (mainValidation.error) {
+      res.status(400).json({ error: mainValidation.error });
+      return;
+    }
+
+    const subeventsList = Array.isArray(body.subevents) ? body.subevents : [];
+    const normalizedSubevents = [];
+    for (const sub of subeventsList) {
+      const subValidation = validateAndComputeEventWorkload({
+        startDate: sub.startDate || startDate,
+        endDate: sub.endDate || sub.startDate || endDate,
+        startTime: sub.startTime || '14:00',
+        endTime: sub.endTime || '17:00',
+      });
+      if (subValidation.error) {
+        res.status(400).json({ error: `Subevento "${sub.title}": ${subValidation.error}` });
+        return;
+      }
+      normalizedSubevents.push({
+        ...sub,
+        workloadHours: Number(sub.workloadHours) > 0 ? Number(sub.workloadHours) : subValidation.computedHours,
+      });
+    }
+
     const newEvent: EventItem = {
       id: `evt-${Date.now()}`,
       organizerId: authUser.id,
@@ -906,19 +1362,22 @@ async function startServer() {
       description: body.description?.trim() || 'Evento acadêmico do IFCE Campus Cedro.',
       bannerUrl: body.bannerUrl || POSTER_TECH,
       location: body.location?.trim() || 'Auditório Principal',
-      startDate: body.startDate || '2026-12-01',
-      endDate: body.endDate || body.startDate || '2026-12-01',
-      startTime: body.startTime || '08:00',
-      endTime: body.endTime || '12:00',
+      startDate,
+      endDate,
+      startTime,
+      endTime,
       maxSlots: Number(body.maxSlots) || 50,
       registeredCount: 0,
       eventType: body.eventType || EventType.Palestra,
       status: body.status || EventStatus.EmAndamento,
       institutionalOnly: Boolean(body.institutionalOnly),
       generateCertificate: body.generateCertificate !== false,
-      workloadHours: Number(body.workloadHours) || 4,
+      workloadHours:
+        Number(body.workloadHours) > 0
+          ? Number(body.workloadHours)
+          : mainValidation.computedHours,
       eventCode: null,
-      subevents: Array.isArray(body.subevents) ? body.subevents : [],
+      subevents: normalizedSubevents,
       createdAt: new Date().toISOString(),
     };
 
@@ -957,6 +1416,38 @@ async function startServer() {
 
     const { id: _ignoreId, organizerId: _ignoreOrg, ...allowedUpdates } =
       req.body as Partial<EventItem>;
+
+    const nextStartDate = allowedUpdates.startDate ?? evt.startDate;
+    const nextEndDate = allowedUpdates.endDate ?? evt.endDate;
+    const nextStartTime = allowedUpdates.startTime ?? evt.startTime;
+    const nextEndTime = allowedUpdates.endTime ?? evt.endTime;
+
+    const validation = validateAndComputeEventWorkload({
+      startDate: nextStartDate,
+      endDate: nextEndDate,
+      startTime: nextStartTime,
+      endTime: nextEndTime,
+    });
+    if (validation.error) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    if (Array.isArray(allowedUpdates.subevents)) {
+      for (const sub of allowedUpdates.subevents) {
+        const subVal = validateAndComputeEventWorkload({
+          startDate: sub.startDate || nextStartDate,
+          endDate: sub.endDate || sub.startDate || nextEndDate,
+          startTime: sub.startTime || '14:00',
+          endTime: sub.endTime || '17:00',
+        });
+        if (subVal.error) {
+          res.status(400).json({ error: `Subevento "${sub.title}": ${subVal.error}` });
+          return;
+        }
+      }
+    }
+
     Object.assign(evt, allowedUpdates);
     saveDb(db);
     res.json({ event: evt });

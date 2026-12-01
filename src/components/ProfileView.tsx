@@ -8,8 +8,9 @@ import {
   Clock,
   MapPin,
   Users,
+  Camera,
 } from 'lucide-react';
-import { EventItem, EventStatus, UserAccount } from '../types';
+import { EventItem, EventStatus, UserAccount, UserRole, canViewerFollowUser } from '../types';
 import { formatShortDate } from './EventCard';
 
 interface ProfileViewProps {
@@ -18,7 +19,12 @@ interface ProfileViewProps {
   events: EventItem[];
   onBack: () => void;
   onEditProfile: () => void;
-  onSaveOwnProfile?: (updates: { name: string; bio: string }) => Promise<void>;
+  onSaveOwnProfile?: (updates: {
+    name: string;
+    bio: string;
+    roleTitle?: string;
+    avatarUrl?: string;
+  }) => Promise<void>;
   onToggleFollow: (targetId: string) => Promise<void>;
   onOpenEventDetail: (eventId: string) => void;
 }
@@ -34,10 +40,13 @@ export function ProfileView({
 }: ProfileViewProps) {
   const isOwn = profileUser.id === currentUser.id;
   const isFollowing = currentUser.following.includes(profileUser.id);
+  const canFollowTarget = canViewerFollowUser(currentUser.role, profileUser.role);
 
   const [inlineEditing, setInlineEditing] = useState(false);
   const [nameInput, setNameInput] = useState(profileUser.name);
+  const [roleTitleInput, setRoleTitleInput] = useState(profileUser.roleTitle);
   const [bioInput, setBioInput] = useState(profileUser.bio);
+  const [avatarInput, setAvatarInput] = useState(profileUser.avatarUrl);
   const [saving, setSaving] = useState(false);
   const [showAllEvents, setShowAllEvents] = useState(false);
 
@@ -45,8 +54,16 @@ export function ProfileView({
     setInlineEditing(false);
     setShowAllEvents(false);
     setNameInput(profileUser.name);
+    setRoleTitleInput(profileUser.roleTitle);
     setBioInput(profileUser.bio);
-  }, [profileUser.id, profileUser.name, profileUser.bio]);
+    setAvatarInput(profileUser.avatarUrl);
+  }, [
+    profileUser.id,
+    profileUser.name,
+    profileUser.roleTitle,
+    profileUser.bio,
+    profileUser.avatarUrl,
+  ]);
 
   const userEvents = profileUser.showCreatedEventsOnProfile
     ? events.filter(
@@ -54,16 +71,40 @@ export function ProfileView({
       )
     : [];
 
+  function handleAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setAvatarInput(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
   async function handleSaveInline() {
     if (!onSaveOwnProfile) return;
     setSaving(true);
     try {
-      await onSaveOwnProfile({ name: nameInput.trim() || profileUser.name, bio: bioInput.trim() });
+      await onSaveOwnProfile({
+        name: nameInput.trim() || profileUser.name,
+        roleTitle: roleTitleInput.trim() || profileUser.roleTitle,
+        bio: bioInput.trim(),
+        avatarUrl: avatarInput,
+      });
       setInlineEditing(false);
     } finally {
       setSaving(false);
     }
   }
+
+  const roleTitleLabel =
+    profileUser.role === UserRole.Estudante
+      ? 'Turma / Curso'
+      : profileUser.role === UserRole.Docente || profileUser.role === UserRole.Admin
+        ? 'Cargo / Área'
+        : 'Instituição / Ocupação';
 
   return (
     <div className="max-w-5xl mx-auto">
@@ -154,40 +195,77 @@ export function ProfileView({
               </button>
 
               <div className="flex items-center gap-5">
-                <div className="w-24 h-24 rounded-full bg-[#EBF9EF] border-2 border-[#8CE8A4] overflow-hidden flex items-center justify-center text-3xl font-bold text-emerald-700 shrink-0">
-                  {profileUser.avatarUrl ? (
-                    <img
-                      src={profileUser.avatarUrl}
-                      alt={profileUser.name}
-                      className="w-full h-full object-cover"
+                {inlineEditing ? (
+                  <label className="relative cursor-pointer shrink-0 group" title="Alterar foto de perfil">
+                    <div className="w-24 h-24 rounded-full bg-[#EBF9EF] border-2 border-[#8CE8A4] overflow-hidden flex items-center justify-center text-3xl font-bold text-emerald-700">
+                      {avatarInput ? (
+                        <img
+                          src={avatarInput}
+                          alt={nameInput || profileUser.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        (nameInput || profileUser.name).charAt(0)
+                      )}
+                    </div>
+                    <span className="absolute bottom-0 right-0 w-7 h-7 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-700 shadow-xs group-hover:bg-[#EBF9EF]">
+                      <Camera className="w-3.5 h-3.5" />
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleAvatarChange}
+                      className="hidden"
                     />
-                  ) : (
-                    profileUser.name.charAt(0)
-                  )}
-                </div>
+                  </label>
+                ) : (
+                  <div className="w-24 h-24 rounded-full bg-[#EBF9EF] border-2 border-[#8CE8A4] overflow-hidden flex items-center justify-center text-3xl font-bold text-emerald-700 shrink-0">
+                    {profileUser.avatarUrl ? (
+                      <img
+                        src={profileUser.avatarUrl}
+                        alt={profileUser.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      profileUser.name.charAt(0)
+                    )}
+                  </div>
+                )}
 
                 <div className="min-w-0 flex-1">
                   {inlineEditing ? (
-                    <div className="flex items-center gap-2">
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={nameInput}
+                          onChange={(e) => setNameInput(e.target.value.replace(/\d/g, ''))}
+                          placeholder="Seu nome"
+                          className="w-full px-2.5 py-1 rounded-lg border border-slate-300 font-display text-base font-bold text-slate-900 focus:outline-none focus:border-emerald-500"
+                        />
+                        <Edit3 className="w-4 h-4 text-slate-500 shrink-0" />
+                      </div>
                       <input
                         type="text"
-                        value={nameInput}
-                        onChange={(e) => setNameInput(e.target.value.replace(/\d/g, ''))}
-                        className="w-full px-2.5 py-1 rounded-lg border border-slate-300 font-display text-lg font-bold text-slate-900 focus:outline-none focus:border-emerald-500"
+                        value={roleTitleInput}
+                        onChange={(e) => setRoleTitleInput(e.target.value)}
+                        placeholder={roleTitleLabel}
+                        className="w-full px-2.5 py-1 rounded-lg border border-slate-300 text-xs text-slate-700 focus:outline-none focus:border-emerald-500"
                       />
-                      <Edit3 className="w-4 h-4 text-slate-500 shrink-0" />
                     </div>
                   ) : (
-                    <h1 className="font-display text-xl font-bold text-slate-900 truncate">
-                      {profileUser.name}
-                    </h1>
+                    <>
+                      <h1 className="font-display text-xl font-bold text-slate-900 truncate">
+                        {profileUser.name}
+                      </h1>
+                      <p className="text-sm text-slate-500 mt-0.5">{profileUser.roleTitle}</p>
+                    </>
                   )}
-                  <p className="text-sm text-slate-500 mt-0.5">{profileUser.roleTitle}</p>
                   <div className="text-xs font-semibold text-slate-700 mt-2 tabular-nums">
                     {profileUser.followers.length} seguidores
                   </div>
 
-                  {!isOwn && (
+                  {!isOwn && canFollowTarget && (
                     <button
                       type="button"
                       onClick={() => onToggleFollow(profileUser.id)}
@@ -205,7 +283,7 @@ export function ProfileView({
                       ) : (
                         <>
                           <UserPlus className="w-3.5 h-3.5" />
-                          Seguir organizador
+                          Seguir
                         </>
                       )}
                     </button>
@@ -218,6 +296,7 @@ export function ProfileView({
                   rows={4}
                   value={bioInput}
                   onChange={(e) => setBioInput(e.target.value)}
+                  placeholder="Escreva uma breve biografia..."
                   className="mt-6 w-full rounded-2xl border border-slate-300 p-4 text-xs sm:text-sm text-slate-700 leading-relaxed focus:outline-none focus:border-emerald-500 resize-none"
                 />
               ) : (
@@ -234,7 +313,9 @@ export function ProfileView({
                         type="button"
                         onClick={() => {
                           setNameInput(profileUser.name);
+                          setRoleTitleInput(profileUser.roleTitle);
                           setBioInput(profileUser.bio);
+                          setAvatarInput(profileUser.avatarUrl);
                           setInlineEditing(false);
                         }}
                         className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"

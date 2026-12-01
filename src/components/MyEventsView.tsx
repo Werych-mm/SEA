@@ -17,9 +17,9 @@ import {
   ClipboardList,
   HelpCircle,
   Maximize2,
-  MoreHorizontal,
   BellPlus,
   Printer,
+  Ban,
 } from 'lucide-react';
 import { EventItem, EventStatus, Registration, UserAccount, UserRole } from '../types';
 import { formatShortDate } from './EventCard';
@@ -54,6 +54,7 @@ interface MyEventsViewProps {
   onOpenDetail: (eventId: string) => void;
   onEditEvent: (event: EventItem) => void;
   onCancelEvent: (eventId: string) => Promise<void>;
+  onDeleteEventPermanently: (eventId: string) => Promise<void>;
   onSendAnnouncement: (event: EventItem) => void;
   onGenerateCode: (eventId: string) => Promise<void>;
   onFinishEvent: (eventId: string) => Promise<void>;
@@ -68,6 +69,7 @@ export function MyEventsView({
   onOpenDetail,
   onEditEvent,
   onCancelEvent,
+  onDeleteEventPermanently,
   onSendAnnouncement,
   onGenerateCode,
   onFinishEvent,
@@ -80,7 +82,11 @@ export function MyEventsView({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [infoModalOpen, setInfoModalOpen] = useState(false);
   const [maximizedCode, setMaximizedCode] = useState<string | null>(null);
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [confirmEventAction, setConfirmEventAction] = useState<{
+    kind: 'cancel' | 'delete';
+    event: EventItem;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const createdEvents = events.filter((e) => e.organizerId === user.id);
 
@@ -205,7 +211,7 @@ export function MyEventsView({
                           {evt.status}
                         </span>
 
-                        {!isCancelled && (
+                        {!isCancelled ? (
                           <div className="flex items-center gap-1.5 relative">
                             <button
                               type="button"
@@ -215,10 +221,24 @@ export function MyEventsView({
                             >
                               <Edit3 className="w-4 h-4" />
                             </button>
+                            {evt.status !== EventStatus.Finalizado && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmEventAction({ kind: 'cancel', event: evt })
+                                }
+                                title="Cancelar evento"
+                                className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 cursor-pointer"
+                              >
+                                <Ban className="w-4 h-4" />
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => onCancelEvent(evt.id)}
-                              title="Cancelar evento"
+                              onClick={() =>
+                                setConfirmEventAction({ kind: 'delete', event: evt })
+                              }
+                              title="Excluir evento"
                               className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -235,53 +255,24 @@ export function MyEventsView({
                             </button>
                             <button
                               type="button"
-                              onClick={() =>
-                                setOpenMenuId((prev) => (prev === evt.id ? null : evt.id))
-                              }
-                              title="Mais opções"
-                              className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer"
+                              onClick={() => onSendAnnouncement(evt)}
+                              title="Enviar aviso"
+                              className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 cursor-pointer"
                             >
-                              <MoreHorizontal className="w-4 h-4" />
+                              <BellPlus className="w-4 h-4" />
                             </button>
-
-                            {openMenuId === evt.id && (
-                              <div className="absolute right-0 top-8 w-44 bg-white rounded-2xl shadow-xl border border-slate-100 p-1.5 z-30">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    onEditEvent(evt);
-                                  }}
-                                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
-                                >
-                                  <span>Editar evento</span>
-                                  <Edit3 className="w-3.5 h-3.5 text-slate-600" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    onSendAnnouncement(evt);
-                                  }}
-                                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
-                                >
-                                  <span>Enviar aviso</span>
-                                  <BellPlus className="w-3.5 h-3.5 text-slate-600" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    onCancelEvent(evt.id);
-                                  }}
-                                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 cursor-pointer"
-                                >
-                                  <span>Excluir evento</span>
-                                  <Trash2 className="w-3.5 h-3.5 text-rose-500" />
-                                </button>
-                              </div>
-                            )}
                           </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmEventAction({ kind: 'delete', event: evt })
+                            }
+                            title="Excluir evento permanentemente"
+                            className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         )}
                       </div>
 
@@ -667,6 +658,81 @@ export function MyEventsView({
             <p className="text-xs text-slate-500 mt-3">
               Apresente este código aos participantes para validação de presença.
             </p>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal for Cancelling or Deleting Event */}
+      {confirmEventAction && (
+        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-6 text-center border border-slate-100 relative">
+            <button
+              type="button"
+              onClick={() => setConfirmEventAction(null)}
+              className="absolute top-4 right-4 p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div
+              className={`w-11 h-11 rounded-full flex items-center justify-center mx-auto mb-3 ${
+                confirmEventAction.kind === 'cancel'
+                  ? 'bg-amber-50 text-amber-600'
+                  : 'bg-rose-50 text-rose-500'
+              }`}
+            >
+              {confirmEventAction.kind === 'cancel' ? (
+                <Ban className="w-5 h-5" />
+              ) : (
+                <Trash2 className="w-5 h-5" />
+              )}
+            </div>
+            <h3 className="font-display text-lg font-bold text-slate-900">
+              {confirmEventAction.kind === 'cancel'
+                ? 'Cancelar este evento?'
+                : 'Excluir evento permanentemente?'}
+            </h3>
+            <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
+              {confirmEventAction.kind === 'cancel'
+                ? `"${confirmEventAction.event.title}" será marcado como Cancelado e todos os participantes inscritos receberão uma notificação.`
+                : `"${confirmEventAction.event.title}" e todas as suas inscrições serão removidos permanentemente do sistema.`}
+            </p>
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmEventAction(null)}
+                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={async () => {
+                  setConfirmBusy(true);
+                  try {
+                    if (confirmEventAction.kind === 'cancel') {
+                      await onCancelEvent(confirmEventAction.event.id);
+                    } else {
+                      await onDeleteEventPermanently(confirmEventAction.event.id);
+                    }
+                    setConfirmEventAction(null);
+                  } finally {
+                    setConfirmBusy(false);
+                  }
+                }}
+                className={`flex-1 py-2.5 rounded-xl text-white text-xs font-semibold cursor-pointer ${
+                  confirmEventAction.kind === 'cancel'
+                    ? 'bg-amber-500 hover:bg-amber-600'
+                    : 'bg-[#FF7A7A] hover:bg-[#f46464]'
+                }`}
+              >
+                {confirmBusy
+                  ? 'Processando...'
+                  : confirmEventAction.kind === 'cancel'
+                    ? 'Confirmar cancelamento'
+                    : 'Excluir evento'}
+              </button>
+            </div>
           </div>
         </div>
       )}

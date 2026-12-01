@@ -54,6 +54,7 @@ export function AuthFlow({ onAuthenticated }: AuthFlowProps) {
   // Verification
   const [digits, setDigits] = useState(['', '', '', '', '']);
   const [demoCode, setDemoCode] = useState<string | null>(null);
+  const [emailSent, setEmailSent] = useState(false);
   const [createdUser, setCreatedUser] = useState<UserAccount | null>(null);
   const [authToken, setAuthToken] = useState<string>('');
 
@@ -165,11 +166,36 @@ export function AuthFlow({ onAuthenticated }: AuthFlowProps) {
         setError(data.error || 'Erro ao enviar verificação.');
         return;
       }
-      setDemoCode(data.demoCode);
+      setEmailSent(Boolean(data.emailSent));
+      setDemoCode(data.demoCode || null);
       setDigits(['', '', '', '', '']);
       setStep('reg-verify');
     } catch {
       setError('Erro de conexão ao registrar conta.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleResendCode() {
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/resend-verification', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: regEmail }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Não foi possível reenviar o código.');
+        return;
+      }
+      setEmailSent(Boolean(data.emailSent));
+      setDemoCode(data.demoCode || null);
+      setDigits(['', '', '', '', '']);
+    } catch {
+      setError('Erro de conexão ao reenviar código.');
     } finally {
       setLoading(false);
     }
@@ -387,29 +413,36 @@ export function AuthFlow({ onAuthenticated }: AuthFlowProps) {
               <div className="mt-6 space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                    {activeRole === UserRole.Estudante ? 'Matrícula' : 'Email'}
+                    {activeRole === UserRole.Estudante
+                      ? 'E-mail ou Matrícula'
+                      : activeRole === UserRole.Docente
+                        ? 'E-mail ou SIAPE'
+                        : 'Email'}
                   </label>
                   <input
                     type="text"
                     required
-                    inputMode={activeRole === UserRole.Estudante ? 'numeric' : undefined}
                     value={identifier}
-                    onChange={(e) =>
-                      setIdentifier(
-                        activeRole === UserRole.Estudante
-                          ? e.target.value.replace(/\D/g, '')
-                          : e.target.value
-                      )
-                    }
+                    onChange={(e) => setIdentifier(e.target.value)}
                     placeholder={
                       activeRole === UserRole.Estudante
-                        ? 'Número da matrícula'
+                        ? 'seu.email@gmail.com ou número da matrícula'
                         : activeRole === UserRole.Docente
-                          ? 'seu.email@gmail.com'
+                          ? 'seu.email@gmail.com ou número do SIAPE'
                           : 'Email'
                     }
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-100"
                   />
+                  {activeRole === UserRole.Docente && (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Você pode acessar com seu e-mail ou com o número do SIAPE.
+                    </p>
+                  )}
+                  {activeRole === UserRole.Estudante && (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Você pode acessar com seu e-mail ou com o número da matrícula.
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -849,14 +882,15 @@ export function AuthFlow({ onAuthenticated }: AuthFlowProps) {
               <div className="text-center">
                 <div className="text-sm font-bold text-slate-900">Verificar email</div>
                 <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                  Enviamos um e-mail com um código de 5 dígitos para você confirmar seu cadastro.
-                  Digite-o abaixo.
+                  {emailSent
+                    ? `Enviamos um e-mail com um código de 5 dígitos para ${regEmail}. Verifique sua caixa de entrada ou spam e digite-o abaixo.`
+                    : `Digite abaixo o código de 5 dígitos gerado para confirmar o e-mail ${regEmail}.`}
                 </p>
               </div>
 
-              {demoCode && (
+              {!emailSent && demoCode && (
                 <div className="mt-3 rounded-xl bg-[#EEFBF2] border border-[#A6DFB6] px-3 py-2 text-center text-xs text-emerald-900">
-                  Código gerado:{' '}
+                  Pré-visualização (SMTP não configurado):{' '}
                   <span className="font-mono font-bold tracking-widest">{demoCode}</span>
                 </div>
               )}
@@ -880,7 +914,7 @@ export function AuthFlow({ onAuthenticated }: AuthFlowProps) {
                 <button
                   type="button"
                   disabled={loading}
-                  onClick={() => submitRegistration()}
+                  onClick={handleResendCode}
                   className="text-sky-500 hover:underline cursor-pointer"
                 >
                   Reenviar

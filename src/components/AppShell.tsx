@@ -15,12 +15,23 @@ import {
   Users,
   X,
   Ban,
+  Calendar,
 } from 'lucide-react';
-import { AppSection, EventType, NotificationItem, UserAccount, UserRole } from '../types';
+import {
+  AppSection,
+  EventItem,
+  EventStatus,
+  EventType,
+  NotificationItem,
+  UserAccount,
+  UserRole,
+} from '../types';
 import { IfceCampusLogo, SeaLogo } from './BrandLogo';
 
 interface AppShellProps {
   user: UserAccount;
+  users: UserAccount[];
+  events: EventItem[];
   activeSection: AppSection;
   activeCategoryFilter: EventType | 'all';
   searchQuery: string;
@@ -29,11 +40,15 @@ interface AppShellProps {
   onSearchChange: (q: string) => void;
   onMarkNotificationsRead: () => void;
   onOpenOwnProfile: () => void;
+  onOpenUserProfile: (userId: string) => void;
+  onOpenEventDetail: (eventId: string) => void;
   children: React.ReactNode;
 }
 
 export function AppShell({
   user,
+  users,
+  events,
   activeSection,
   activeCategoryFilter,
   searchQuery,
@@ -42,6 +57,8 @@ export function AppShell({
   onSearchChange,
   onMarkNotificationsRead,
   onOpenOwnProfile,
+  onOpenUserProfile,
+  onOpenEventDetail,
   children,
 }: AppShellProps) {
   const [sidebarPinned, setSidebarPinned] = useState(false);
@@ -51,9 +68,11 @@ export function AppShell({
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifTab, setNotifTab] = useState<'Geral' | 'Eventos' | 'Docentes'>('Geral');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
 
   const maisRef = useRef<HTMLDivElement | null>(null);
   const notifRef = useRef<HTMLDivElement | null>(null);
+  const searchRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
@@ -62,6 +81,9 @@ export function AppShell({
       }
       if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
         setNotifOpen(false);
+      }
+      if (searchRef.current && !searchRef.current.contains(e.target as Node)) {
+        setSearchFocused(false);
       }
     }
     document.addEventListener('mousedown', handleOutside);
@@ -76,7 +98,36 @@ export function AppShell({
   });
 
   const isAdmin = user.role === UserRole.Admin;
-  const canCreateEvents = user.role === UserRole.Docente || isAdmin;
+  const isStaff = isAdmin || user.role === UserRole.Docente;
+  const canCreateEvents = isStaff;
+
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const matchedUsers = trimmedQuery
+    ? users
+        .filter((u) => {
+          if (u.id === user.id || u.blocked) return false;
+          if (u.role !== UserRole.Docente) return false;
+          return (
+            u.name.toLowerCase().includes(trimmedQuery) ||
+            u.roleTitle.toLowerCase().includes(trimmedQuery) ||
+            u.email.toLowerCase().includes(trimmedQuery) ||
+            (isStaff && (u.matriculaOrCpf || '').toLowerCase().includes(trimmedQuery))
+          );
+        })
+        .slice(0, 5)
+    : [];
+
+  const matchedEvents = trimmedQuery
+    ? events
+        .filter(
+          (e) =>
+            e.status !== EventStatus.Cancelado &&
+            (e.title.toLowerCase().includes(trimmedQuery) ||
+              e.location.toLowerCase().includes(trimmedQuery) ||
+              e.eventType.toLowerCase().includes(trimmedQuery))
+        )
+        .slice(0, 4)
+    : [];
 
   const primaryNav: Array<{
     id: AppSection;
@@ -204,7 +255,7 @@ export function AppShell({
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen">
         {/* Top Header */}
-        <header className="h-16 bg-white border-b border-slate-100 px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-20">
+        <header className="h-16 bg-white border-b border-slate-100 px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-40">
           {/* Zone 1 & 2: Brand + Nav Links */}
           <div className="flex items-center gap-8 lg:gap-12 min-w-0">
             <button
@@ -253,7 +304,7 @@ export function AppShell({
                 </button>
 
                 {maisOpen && (
-                  <div className="absolute left-0 mt-3 w-56 bg-white rounded-2xl shadow-xl border border-slate-100 p-1.5 z-40">
+                  <div className="absolute left-0 mt-3 w-56 bg-white rounded-2xl shadow-xl border border-slate-100 p-1.5 z-50">
                     {[
                       {
                         label: 'Rodas de conversas',
@@ -289,39 +340,129 @@ export function AppShell({
 
           {/* Zone 3: Search + Notifications + Profile Avatar */}
           <div className="flex items-center gap-4 sm:gap-6 shrink-0">
-            {searchOpen ? (
-              <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-xl px-3.5 py-2 shadow-2xs">
-                <Search className="w-4 h-4 text-slate-500 shrink-0" />
-                <input
-                  type="text"
-                  autoFocus
-                  value={searchQuery}
-                  onChange={(e) => onSearchChange(e.target.value)}
-                  placeholder="Buscar eventos..."
-                  className="bg-transparent text-xs sm:text-sm text-slate-800 focus:outline-none w-40 sm:w-64"
-                />
+            <div className="relative" ref={searchRef}>
+              {searchOpen ? (
+                <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-xl px-3.5 py-2 shadow-2xs">
+                  <Search className="w-4 h-4 text-slate-500 shrink-0" />
+                  <input
+                    type="text"
+                    autoFocus
+                    value={searchQuery}
+                    onFocus={() => setSearchFocused(true)}
+                    onChange={(e) => {
+                      onSearchChange(e.target.value);
+                      setSearchFocused(true);
+                    }}
+                    placeholder="Buscar eventos ou docentes..."
+                    className="bg-transparent text-xs sm:text-sm text-slate-800 focus:outline-none w-40 sm:w-64"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSearchChange('');
+                      setSearchFocused(false);
+                      setSearchOpen(false);
+                    }}
+                    className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                    aria-label="Limpar busca"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
                 <button
                   type="button"
                   onClick={() => {
-                    onSearchChange('');
-                    setSearchOpen(false);
+                    setSearchOpen(true);
+                    setSearchFocused(true);
                   }}
-                  className="text-slate-400 hover:text-slate-600 cursor-pointer"
-                  aria-label="Limpar busca"
+                  className="w-10 h-10 rounded-full flex items-center justify-center text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+                  aria-label="Pesquisar eventos ou docentes"
                 >
-                  <X className="w-4 h-4" />
+                  <Search className="w-[22px] h-[22px] stroke-[1.75]" />
                 </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setSearchOpen(true)}
-                className="w-10 h-10 rounded-full flex items-center justify-center text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
-                aria-label="Pesquisar eventos"
-              >
-                <Search className="w-[22px] h-[22px] stroke-[1.75]" />
-              </button>
-            )}
+              )}
+
+              {searchOpen && searchFocused && trimmedQuery && (
+                <div className="absolute right-0 mt-2 w-[310px] sm:w-[360px] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-50">
+                  <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                    {matchedUsers.length > 0 && (
+                      <div className="p-2">
+                        <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Docentes encontrados
+                        </div>
+                        {matchedUsers.map((u) => (
+                          <button
+                            key={u.id}
+                            type="button"
+                            onClick={() => {
+                              setSearchFocused(false);
+                              onOpenUserProfile(u.id);
+                            }}
+                            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-[#EBF9EF] text-left cursor-pointer transition-colors"
+                          >
+                            <div className="w-8 h-8 rounded-full bg-[#EBF9EF] border border-[#8CE8A4] overflow-hidden flex items-center justify-center text-xs font-bold text-emerald-800 shrink-0">
+                              {u.avatarUrl ? (
+                                <img
+                                  src={u.avatarUrl}
+                                  alt={u.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                u.name.charAt(0)
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-semibold text-slate-900 truncate">
+                                {u.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500 truncate">
+                                {u.role} · {u.roleTitle}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {matchedEvents.length > 0 && (
+                      <div className="p-2">
+                        <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Eventos
+                        </div>
+                        {matchedEvents.map((evt) => (
+                          <button
+                            key={evt.id}
+                            type="button"
+                            onClick={() => {
+                              setSearchFocused(false);
+                              onOpenEventDetail(evt.id);
+                            }}
+                            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-sky-50 text-left cursor-pointer transition-colors"
+                          >
+                            <Calendar className="w-4 h-4 text-sky-600 shrink-0" />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-semibold text-slate-900 truncate">
+                                {evt.title}
+                              </div>
+                              <div className="text-[11px] text-slate-500 truncate">
+                                {evt.eventType} · {evt.location}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {matchedUsers.length === 0 && matchedEvents.length === 0 && (
+                      <div className="p-4 text-center text-xs text-slate-500">
+                        Nenhum evento ou perfil encontrado para &ldquo;{searchQuery}&rdquo;.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* Notifications Bell & Popover (Screenshot 1) */}
             <div className="relative" ref={notifRef}>
@@ -344,7 +485,7 @@ export function AppShell({
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-3 w-[340px] sm:w-[370px] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-40">
+                <div className="absolute right-0 mt-3 w-[340px] sm:w-[370px] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-50">
                   <div className="px-4 pt-3.5 pb-2.5 border-b border-slate-100">
                     <div className="flex items-center justify-between mb-3">
                       <span className="font-display font-bold text-sm text-slate-900">

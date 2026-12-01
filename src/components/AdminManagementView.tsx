@@ -24,6 +24,7 @@ interface AdminManagementViewProps {
   onEditEvent: (event: EventItem) => void;
   onCancelEvent: (eventId: string) => Promise<void>;
   onDeleteEventPermanently: (eventId: string) => Promise<void>;
+  onOpenUserProfile?: (userId: string) => void;
 }
 
 const PAGE_SIZE = 6;
@@ -44,6 +45,7 @@ export function AdminManagementView({
   onEditEvent,
   onCancelEvent,
   onDeleteEventPermanently,
+  onOpenUserProfile,
 }: AdminManagementViewProps) {
   const [tab, setTab] = useState<'users' | 'events'>('users');
 
@@ -397,7 +399,12 @@ export function AdminManagementView({
                     return (
                       <tr key={u.id} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-3.5 px-4">
-                          <div className="w-9 h-9 rounded-full bg-[#EBF9EF] border border-[#8CE8A4] overflow-hidden flex items-center justify-center text-emerald-700 font-bold text-xs">
+                          <button
+                            type="button"
+                            onClick={() => onOpenUserProfile?.(u.id)}
+                            className="w-9 h-9 rounded-full bg-[#EBF9EF] border border-[#8CE8A4] overflow-hidden flex items-center justify-center text-emerald-700 font-bold text-xs cursor-pointer"
+                            title="Ver perfil"
+                          >
                             {u.avatarUrl ? (
                               <img
                                 src={u.avatarUrl}
@@ -407,10 +414,16 @@ export function AdminManagementView({
                             ) : (
                               <UserIcon className="w-4 h-4" />
                             )}
-                          </div>
+                          </button>
                         </td>
                         <td className="py-3.5 px-4 font-medium text-slate-900">
-                          <div>{u.name}</div>
+                          <button
+                            type="button"
+                            onClick={() => onOpenUserProfile?.(u.id)}
+                            className="hover:text-emerald-700 hover:underline text-left cursor-pointer"
+                          >
+                            {u.name}
+                          </button>
                           {u.matriculaOrCpf && (
                             <div className="text-[11px] text-slate-400 tabular-nums">
                               {u.matriculaOrCpf}

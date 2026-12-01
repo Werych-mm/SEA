@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { BellPlus, X, Trash2 } from 'lucide-react';
+import { BellPlus, X, Trash2, Ban } from 'lucide-react';
 import {
   AppSection,
   CertificateData,
@@ -47,6 +47,7 @@ export default function App() {
   const [announceMessage, setAnnounceMessage] = useState('');
   const [announceSubmitting, setAnnounceSubmitting] = useState(false);
   const [deleteEventTarget, setDeleteEventTarget] = useState<EventItem | null>(null);
+  const [cancelEventTarget, setCancelEventTarget] = useState<EventItem | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
   const [toast, setToast] = useState<{ msg: string; kind: 'ok' | 'err' } | null>(null);
 
@@ -373,6 +374,62 @@ export default function App() {
     }
   }
 
+  async function handleRequestEmailChange(currentPassword: string, newEmail: string) {
+    if (!authToken) throw new Error('Sessão inválida.');
+    const res = await fetch('/api/auth/request-email-change', {
+      method: 'POST',
+      headers: buildAuthHeaders(undefined, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ currentPassword, newEmail }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      handleSessionError(res.status, data.error);
+      throw new Error(data.error || 'Não foi possível solicitar a alteração de e-mail.');
+    }
+    return { emailSent: data.emailSent as boolean | undefined, demoCode: data.demoCode as string | undefined };
+  }
+
+  async function handleConfirmEmailChange(code: string) {
+    if (!authToken) throw new Error('Sessão inválida.');
+    const res = await fetch('/api/auth/confirm-email-change', {
+      method: 'POST',
+      headers: buildAuthHeaders(undefined, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ code }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      handleSessionError(res.status, data.error);
+      throw new Error(data.error || 'Código de verificação inválido.');
+    }
+    showToast('E-mail atualizado com sucesso!');
+    await loadBootstrap();
+  }
+
+  async function handleChangePassword(
+    currentPassword: string,
+    newPassword: string,
+    confirmPassword: string
+  ) {
+    if (!authToken) throw new Error('Sessão inválida.');
+    const res = await fetch('/api/auth/change-password', {
+      method: 'POST',
+      headers: buildAuthHeaders(undefined, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      handleSessionError(res.status, data.error);
+      throw new Error(data.error || 'Não foi possível alterar a senha.');
+    }
+    if (data.token) {
+      setAuthToken(data.token);
+      await loadBootstrap(data.token);
+    } else {
+      await loadBootstrap();
+    }
+    showToast('Senha atualizada com segurança!');
+  }
+
   async function handleAdminDeleteUser(targetUserId: string) {
     if (!user || !authToken) return;
     const res = await fetch(`/api/users/${targetUserId}?adminAction=true`, {
@@ -436,6 +493,8 @@ export default function App() {
     <>
       <AppShell
         user={user}
+        users={allUsers}
+        events={events}
         activeSection={section}
         activeCategoryFilter={categoryFilter}
         searchQuery={searchQuery}
@@ -446,6 +505,14 @@ export default function App() {
         onOpenOwnProfile={() => {
           setProfileUserId(user.id);
           setSection('profile');
+        }}
+        onOpenUserProfile={(uid) => {
+          setProfileUserId(uid);
+          setSection('profile');
+        }}
+        onOpenEventDetail={(id) => {
+          setSelectedEventId(id);
+          setSection('event-detail');
         }}
       >
         {(section === 'home' || section === 'category') && (
@@ -477,6 +544,7 @@ export default function App() {
               setAnnounceEvent(evt);
               setAnnounceMessage('');
             }}
+            onCancelEvent={(evt) => setCancelEventTarget(evt)}
             onDeleteEvent={(evt) => setDeleteEventTarget(evt)}
           />
         )}
@@ -495,6 +563,10 @@ export default function App() {
             }}
             onCancelEvent={handleCancelEvent}
             onDeleteEventPermanently={handleDeleteEventPermanently}
+            onOpenUserProfile={(uid) => {
+              setProfileUserId(uid);
+              setSection('profile');
+            }}
           />
         )}
 
@@ -525,6 +597,13 @@ export default function App() {
               setProfileUserId(orgId);
               setSection('profile');
             }}
+            onEditEvent={(evt) => {
+              setEditingEvent(evt);
+              setReturnAfterEdit('event-detail');
+              setSection('create');
+            }}
+            onCancelEvent={handleCancelEvent}
+            onDeleteEvent={handleDeleteEventPermanently}
           />
         )}
 
@@ -558,6 +637,7 @@ export default function App() {
               setSection('create');
             }}
             onCancelEvent={handleCancelEvent}
+            onDeleteEventPermanently={handleDeleteEventPermanently}
             onSendAnnouncement={(evt) => {
               setAnnounceEvent(evt);
               setAnnounceMessage('');
@@ -594,6 +674,9 @@ export default function App() {
             user={user}
             initialTab={settingsTab}
             onUpdateUser={(updates) => handleUpdateUser(updates)}
+            onRequestEmailChange={handleRequestEmailChange}
+            onConfirmEmailChange={handleConfirmEmailChange}
+            onChangePassword={handleChangePassword}
             onLogout={handleLogout}
             onDeleteAccount={handleDeleteAccount}
           />
@@ -668,6 +751,54 @@ export default function App() {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Cancelar evento modal (three-dots menu on HomeView) */}
+      {cancelEventTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-6 text-center border border-slate-100 relative">
+            <button
+              type="button"
+              onClick={() => setCancelEventTarget(null)}
+              className="absolute top-4 right-4 p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div className="w-11 h-11 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-3">
+              <Ban className="w-5 h-5" />
+            </div>
+            <h3 className="font-display text-lg font-bold text-slate-900">Cancelar evento?</h3>
+            <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
+              &ldquo;{cancelEventTarget.title}&rdquo; será marcado como Cancelado e todos os
+              participantes inscritos receberão uma notificação.
+            </p>
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCancelEventTarget(null)}
+                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                disabled={deleteSubmitting}
+                onClick={async () => {
+                  setDeleteSubmitting(true);
+                  try {
+                    await handleCancelEvent(cancelEventTarget.id);
+                    setCancelEventTarget(null);
+                  } finally {
+                    setDeleteSubmitting(false);
+                  }
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                {deleteSubmitting ? 'Cancelando...' : 'Confirmar cancelamento'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

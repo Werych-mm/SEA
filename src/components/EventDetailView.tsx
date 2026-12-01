@@ -11,8 +11,11 @@ import {
   UserPlus,
   UserCheck,
   X,
+  Edit3,
+  Ban,
+  Trash2,
 } from 'lucide-react';
-import { EventItem, EventStatus, Registration, UserAccount, UserRole } from '../types';
+import { EventItem, EventStatus, Registration, UserAccount, UserRole, canViewerFollowUser } from '../types';
 import { formatShortDate } from './EventCard';
 
 interface EventDetailViewProps {
@@ -25,6 +28,9 @@ interface EventDetailViewProps {
   onUnregister: (eventId: string, subeventId?: string) => Promise<void>;
   onToggleFollow: (organizerId: string) => Promise<void>;
   onOpenOrganizerProfile: (organizerId: string) => void;
+  onEditEvent?: (event: EventItem) => void;
+  onCancelEvent?: (eventId: string) => Promise<void>;
+  onDeleteEvent?: (eventId: string) => Promise<void>;
 }
 
 export function EventDetailView({
@@ -37,12 +43,16 @@ export function EventDetailView({
   onUnregister,
   onToggleFollow,
   onOpenOrganizerProfile,
+  onEditEvent,
+  onCancelEvent,
+  onDeleteEvent,
 }: EventDetailViewProps) {
   const [modal, setModal] = useState<
-    null | 'follow' | 'register' | 'unregister'
+    null | 'follow' | 'register' | 'unregister' | 'cancel-event' | 'delete-event'
   >(null);
   const [subTargetId, setSubTargetId] = useState<string | undefined>(undefined);
   const [copiedMsg, setCopiedMsg] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
 
   const isRegisteredMain = registrations.some(
     (r) =>
@@ -58,6 +68,10 @@ export function EventDetailView({
 
   const isRestricted =
     event.institutionalOnly && currentUser.role === UserRole.Externo;
+  const canManage =
+    currentUser.role === UserRole.Admin || event.organizerId === currentUser.id;
+  const canFollowOrganizer =
+    organizer ? canViewerFollowUser(currentUser.role, organizer.role) : true;
 
   function handleShare() {
     navigator.clipboard?.writeText(window.location.href).catch(() => {});
@@ -79,7 +93,40 @@ export function EventDetailView({
             Voltar
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {canManage && event.status !== EventStatus.Cancelado && onEditEvent && (
+              <button
+                type="button"
+                onClick={() => onEditEvent(event)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                Editar
+              </button>
+            )}
+            {canManage &&
+              event.status !== EventStatus.Cancelado &&
+              event.status !== EventStatus.Finalizado &&
+              onCancelEvent && (
+                <button
+                  type="button"
+                  onClick={() => setModal('cancel-event')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-200 bg-amber-50 text-xs font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                >
+                  <Ban className="w-3.5 h-3.5" />
+                  Cancelar evento
+                </button>
+              )}
+            {canManage && onDeleteEvent && (
+              <button
+                type="button"
+                onClick={() => setModal('delete-event')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Excluir
+              </button>
+            )}
             {copiedMsg && (
               <span className="text-xs font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg">
                 Link copiado!
@@ -136,7 +183,7 @@ export function EventDetailView({
                 </div>
               </button>
 
-              {event.organizerId !== currentUser.id && (
+              {event.organizerId !== currentUser.id && canFollowOrganizer && (
                 <button
                   type="button"
                   onClick={() =>
@@ -411,6 +458,81 @@ export function EventDetailView({
                     className="w-full py-2.5 rounded-xl bg-[#FF7A7A] hover:bg-[#f56565] text-white font-semibold text-sm cursor-pointer"
                   >
                     Remover cadastro
+                  </button>
+                </div>
+              </>
+            )}
+
+            {modal === 'cancel-event' && onCancelEvent && (
+              <>
+                <h3 className="font-display text-lg font-bold text-slate-900">
+                  Cancelar este evento?
+                </h3>
+                <p className="text-xs text-slate-500 mt-2">
+                  &ldquo;{event.title}&rdquo; será marcado como Cancelado e os participantes
+                  inscritos receberão uma notificação.
+                </p>
+                <div className="mt-5 flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setModal(null)}
+                    className="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs cursor-pointer"
+                  >
+                    Voltar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={async () => {
+                      setActionBusy(true);
+                      try {
+                        await onCancelEvent(event.id);
+                        setModal(null);
+                      } finally {
+                        setActionBusy(false);
+                      }
+                    }}
+                    className="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs cursor-pointer"
+                  >
+                    {actionBusy ? 'Cancelando...' : 'Confirmar cancelamento'}
+                  </button>
+                </div>
+              </>
+            )}
+
+            {modal === 'delete-event' && onDeleteEvent && (
+              <>
+                <h3 className="font-display text-lg font-bold text-slate-900">
+                  Excluir evento permanentemente?
+                </h3>
+                <p className="text-xs text-slate-500 mt-2">
+                  Esta ação removerá &ldquo;{event.title}&rdquo; e suas inscrições permanentemente do
+                  sistema.
+                </p>
+                <div className="mt-5 flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setModal(null)}
+                    className="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs cursor-pointer"
+                  >
+                    Voltar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={async () => {
+                      setActionBusy(true);
+                      try {
+                        await onDeleteEvent(event.id);
+                        setModal(null);
+                        onBack();
+                      } finally {
+                        setActionBusy(false);
+                      }
+                    }}
+                    className="flex-1 py-2 rounded-xl bg-[#FF7A7A] hover:bg-[#f56565] text-white font-semibold text-xs cursor-pointer"
+                  >
+                    {actionBusy ? 'Excluindo...' : 'Excluir evento'}
                   </button>
                 </div>
               </>
